@@ -152,7 +152,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:1
     <h1>谢尔顿 S01E01 · 能拆能换</h1>
     <div class="sub" id="hdrsub">正在载入…</div>
   </div>
-  <div class="ring" id="ring" style="--p:0%"><span id="ringtxt">0/18</span></div>
+  <div class="ring" id="ring" style="--p:0%"><span id="ringtxt">0</span></div>
 </header>
 <main id="main"></main>
 <nav id="nav">
@@ -162,7 +162,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:1
   <button data-tab="stats"><b>📊</b>进度</button>
 </nav>
 <div id="modal" hidden></div>
-
+<script src="frames.js"></script>
 <script>
 /* ---------- error collector (debug) ---------- */
 window.__errs = [];
@@ -172,98 +172,14 @@ window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); INST
 window.addEventListener('appinstalled', () => { INSTALL_EVT = null; });
 
 /* ---------- data ---------- */
-const FRAMES = [
- {id:1, week:1, frame:"I'm not gonna ___", zh:"我不打算……",
-  orig:{en:"I'm not gonna tell him.", zh:"我不打算告诉他。"},
-  tip:"gonna = going to（口语）。后面直接跟动词原形；不要加 to：I'm not gonna to tell ✗。",
-  targets:[{zh:"我不打算去那儿。", en:"I'm not gonna go there."},
-           {zh:"我不打算买它。", en:"I'm not gonna buy it."}]},
- {id:2, week:1, frame:"Do you want me to ___?", zh:"要我……吗？",
-  orig:{en:"Do you want me to go in with you?", zh:"要我陪你进去吗？"},
-  tip:"want me to + 动词原形。答应：Yes, please. 婉拒：No, thanks, I'm fine.",
-  targets:[{zh:"要我帮你拿包吗？", en:"Do you want me to carry your bag?"},
-           {zh:"要我帮你拍照吗？", en:"Do you want me to take a photo for you?"}]},
- {id:3, week:1, frame:"Would you like to ___?", zh:"你想……吗？（客气）",
-  orig:{en:"Would you like to play a driving game?", zh:"想玩个开车游戏吗？"},
-  tip:"比 Do you want to 更客气。后面跟动词原形：Would you like to see…",
-  targets:[{zh:"您想看看菜单吗？", en:"Would you like to see the menu?"},
-           {zh:"你想去海滩吗？", en:"Would you like to go to the beach?"}]},
- {id:4, week:1, frame:"I'll pick you up ___", zh:"我来接你（在某时/某地）",
-  orig:{en:"I'll pick you up after school.", zh:"放学我来接你。"},
-  tip:"pick you up = 来接你。地点或时间放后面：at the airport / after lunch。",
-  targets:[{zh:"我明天去机场接你。", en:"I'll pick you up at the airport tomorrow."},
-           {zh:"午饭后我来接你。", en:"I'll pick you up after lunch."}]},
- {id:5, week:1, frame:"It's probably ___", zh:"大概是……",
-  orig:{en:"It's probably the ammonia.", zh:"大概是氨水（的味道）。"},
-  tip:"It's probably + 名词 / 形容词 / 句子。表示“大概是……”。",
-  targets:[{zh:"大概是酒店打来的。", en:"It's probably the hotel."},
-           {zh:"可能是那只猫。", en:"It's probably the cat."}]},
- {id:6, week:1, frame:"You have a good day.", zh:"祝你今天顺利。（告别）",
-  orig:{en:"You have a good day.", zh:"祝你今天顺利。"},
-  tip:"口语告别，也可以说 Have a good day! 对应 evening / weekend。",
-  targets:[{zh:"祝你今晚愉快。", en:"You have a good evening."},
-           {zh:"祝你周末愉快。", en:"You have a good weekend."}]},
- {id:7, week:2, frame:"I'm not interested in ___", zh:"我对……没兴趣",
-  orig:{en:"I'm not interested in making any more friends.", zh:"我不打算再交朋友了。"},
-  tip:"in 后面跟名词或动词 -ing：in that tour / in shopping / in going there。",
-  targets:[{zh:"我对那个团没兴趣。", en:"I'm not interested in that tour."},
-           {zh:"我对购物没兴趣。", en:"I'm not interested in shopping."}]},
- {id:8, week:2, frame:"I wouldn't ___", zh:"我不会……（建议/假设）",
-  orig:{en:"I wouldn't mention that stuff when you tell him.", zh:"你告诉他的时候，别提这些。"},
-  tip:"wouldn't = would not，后面跟动词原形。用来给别人建议：I wouldn't go there.",
-  targets:[{zh:"我不会在晚上打车。", en:"I wouldn't take a taxi at night."},
-           {zh:"我不会去那儿。", en:"I wouldn't go there."}]},
- {id:9, week:2, frame:"Is there a ___ I could use?", zh:"有……可以用吗？",
-  orig:{en:"Is there a faculty restroom I could use?", zh:"有教职工洗手间可以用吗？"},
-  tip:"旅行万能句：Is there a restroom / charger / phone I could use?",
-  targets:[{zh:"有洗手间可以用吗？", en:"Is there a restroom I could use?"},
-           {zh:"有充电器可以借吗？", en:"Is there a charger I could use?"}]},
- {id:10, week:2, frame:"Why don't we ___?", zh:"我们……吧？（建议）",
-  orig:{en:"Why don't we all just take a deep breath here?", zh:"我们都先深呼吸一下，好不好？"},
-  tip:"Why don't we + 动词原形 = 建议“我们……吧？”",
-  targets:[{zh:"我们打车去吧。", en:"Why don't we take a taxi?"},
-           {zh:"我们明天早点出发吧。", en:"Why don't we leave early tomorrow?"}]},
- {id:11, week:2, frame:"What am I supposed to do?", zh:"我该怎么办？",
-  orig:{en:"What am I supposed to do?", zh:"我该怎么办？"},
-  tip:"be supposed to = 应该 / 按规矩要。可换疑问词：Where am I supposed to wait? / When am I supposed to check out?",
-  targets:[{zh:"我该在哪儿等？", en:"Where am I supposed to wait?"},
-           {zh:"我该几点退房？", en:"When am I supposed to check out?"}]},
- {id:12, week:2, frame:"I don't want to ___ anymore.", zh:"我不想再……了",
-  orig:{en:"I don't want to play anymore!", zh:"我不想再玩了！"},
-  tip:"anymore 放句尾 = 不再……。want to 后面跟动词原形。",
-  targets:[{zh:"我不想再等了。", en:"I don't want to wait anymore."},
-           {zh:"我不想再走了。", en:"I don't want to walk anymore."}]},
- {id:13, week:3, frame:"I need you to ___", zh:"我需要你……",
-  orig:{en:"I need y'all to fill out these forms.", zh:"我需要你们填一下这些表格。"},
-  tip:"I need you to + 动词原形。礼貌但明确，适合请人帮忙。",
-  targets:[{zh:"我需要你出示护照。", en:"I need you to show your passport.", alts:["I need you to show me your passport."]},
-           {zh:"我需要你在这儿等我。", en:"I need you to wait here for me.", alts:["I need you to wait for me here."]}]},
- {id:14, week:3, frame:"I don't have a choice.", zh:"我没得选。",
-  orig:{en:"We don't have a choice.", zh:"我们没得选。"},
-  tip:"have a choice = 有选择。主语可换：He doesn't have a choice.",
-  targets:[{zh:"我别无选择。", en:"I don't have a choice."},
-           {zh:"他别无选择。", en:"He doesn't have a choice."}]},
- {id:15, week:3, frame:"I'd rather ___", zh:"我宁愿……",
-  orig:{en:"I'd rather not.", zh:"我宁愿不。"},
-  tip:"I'd rather + 动词原形。婉拒只说 I'd rather not. 就很礼貌。",
-  targets:[{zh:"我宁愿待在家里。", en:"I'd rather stay home.", alts:["I'd rather stay at home."]},
-           {zh:"我宁愿走着去。", en:"I'd rather walk.", alts:["I'd rather walk there."]}]},
- {id:16, week:3, frame:"How long have you ___?", zh:"你……多久了？",
-  orig:{en:"How long have you played the piano?", zh:"你弹钢琴多久了？"},
-  tip:"现在完成时：have + 过去分词，问持续时间。",
-  targets:[{zh:"你学英语多久了？", en:"How long have you studied English?", alts:["How long have you learned English?","How long have you been studying English?"]},
-           {zh:"你在这儿住多久了？", en:"How long have you lived here?", alts:["How long have you been living here?"]}]},
- {id:17, week:3, frame:"From now on, ___", zh:"从现在起……",
-  orig:{en:"From now on, it's a hermit's life for me.", zh:"从现在起，我要过隐居生活了。"},
-  tip:"放句首，后面接完整句子。",
-  targets:[{zh:"从现在起，我会早点起床。", en:"From now on, I'll get up early."},
-           {zh:"从现在起，我会小心的。", en:"From now on, I'll be careful."}]},
- {id:18, week:3, frame:"I don't think ___", zh:"我不觉得……",
-  orig:{en:"I don't think that's how you really feel.", zh:"我不觉得你真是这么想的。"},
-  tip:"英语习惯把否定放前面：I don't think + 肯定句（不要说 I think it isn't）。",
-  targets:[{zh:"我觉得这个站台不对。", en:"I don't think this is the right platform."},
-           {zh:"我不觉得他明天会来。", en:"I don't think he'll come tomorrow.", alts:["I don't think he will come tomorrow."]}]}
-];
+const FRAMES = (window.FRAMES_DATA || []).map(f => ({
+  id: f.id, tier: f.tier, idx: f.idx, week: Math.ceil(f.id / 6),
+  frame: f.frame, zh: f.zh, orig: {en: f.orig[0], zh: f.orig[1]}, tip: f.tip,
+  targets: f.targets.map(t => ({zh: t[0], en: t[1], alts: (t[2] || [])})),
+  audio: 'audio/' + String(f.id).padStart(2, '0') + '.mp3'
+}));
+const WEEKS = Math.max.apply(null, FRAMES.map(f => f.week));
+const WEEK_LIST = Array.from({length: WEEKS}, (_, i) => i + 1);
 const STATE_LABEL = ['未学','学完','能换'];
 const STATE_CHIP  = ['s0','s1','s2'];
 
@@ -404,7 +320,7 @@ const SR_ERR = {
 };
 
 /* ---------- state ---------- */
-const LS_KEY = 'ys_ep1_v1';
+const LS_KEY = 'ys_ep1_v2';
 function defaultState(){ return {v:1, savedAt:0, frames:{}, days:{}, quiz:[], settings:{}}; }
 let state = defaultState();
 async function initState(){
@@ -500,6 +416,22 @@ function renderHeader(){
   $('#hdrsub').textContent = `已学 ${learnt}/${FRAMES.length} · 能换 ${can} · 连续 ${st} 天`;
 }
 
+/* ---------- original audio clip ---------- */
+let CLIP = null;
+function playClip(id, rate){
+  const f = FRAMES.find(x => x.id === id);
+  if (!f) return;
+  try { if (CLIP) { CLIP.pause(); CLIP = null; } } catch(e){}
+  try {
+    const a = new Audio(f.audio);
+    a.playbackRate = rate || 1;
+    a.preservesPitch = true;
+    const p = a.play();
+    if (p && p.catch) p.catch(() => { speak(f.orig.en, 'en-US', (rate || 1) < 1 ? 0.62 : 0.95); });
+    CLIP = a;
+  } catch(e){ speak(f.orig.en, 'en-US', 0.95); }
+}
+
 /* ---------- TAB: today ---------- */
 function renderToday(){
   const t = todayStr();
@@ -511,19 +443,19 @@ function renderToday(){
   if (W && W.frame) return renderWizard();
 
   if (!cur){
-    $('#main').innerHTML = `<div class="card center"><div class="celebrate">🏆</div><p class="bigtitle">18 个框架全部“能换”</p><p class="muted">第一集达标了。接下来可以开始第二集，或者到「周测」保持手感。</p></div>`;
+    $('#main').innerHTML = `<div class="card center"><div class="celebrate">🏆</div><p class="bigtitle">${FRAMES.length} 个框架全部“能换”</p><p class="muted">第一集达标了。接下来可以开始第二集，或者到「周测」保持手感。</p></div>`;
     return;
   }
   const prev = FRAMES.find(f => f.id === cur.id - 1);
   const st = frameState(cur.id);
   let h = `<div class="card">
-    <div class="kicker">今天的框架 · 第 ${cur.id}/18 个 · 第 ${cur.week} 周${st!=='未学' ? ' · 再练一遍' : ''}</div>
+    <div class="kicker">今天的框架 · 第 ${cur.id}/${FRAMES.length} 个 · 第 ${cur.week} 周${st!=='未学' ? ' · 再练一遍' : ''}</div>
     <div class="frame-big">${esc(cur.frame)}</div>
     <div class="frame-zh">${esc(cur.zh)}</div>
     <div class="orig"><div class="en">${esc(cur.orig.en)}</div><div class="zh">${esc(cur.orig.zh)}</div></div>
     <div class="ttsrow">
-      <button class="tts" data-say="${esc(cur.orig.en)}" data-lang="en-US" data-rate="0.95">🔊 听原句</button>
-      <button class="tts" data-say="${esc(cur.orig.en)}" data-lang="en-US" data-rate="0.62">🐢 慢速</button>
+      <button class="tts" data-act="clip" data-fid="${cur.id}" data-rate="1">🎬 原声</button>
+      <button class="tts" data-act="clip" data-fid="${cur.id}" data-rate="0.75">🐢 原声慢速</button>
     </div>
   </div>
   <div class="card">
@@ -559,12 +491,12 @@ function renderWizard(){
   const f = W.frame, prev = W.prev, g = gates();
   let h = '';
   h += `<div class="card" style="padding:14px 16px">
-    <div class="kicker">第 ${f.id}/18 个 · 第 ${f.week} 周 · 今天</div>
+    <div class="kicker">第 ${f.id}/${FRAMES.length} 个 · 第 ${f.week} 周 · 今天</div>
     <div class="frame-big" style="font-size:21px">${esc(f.frame)}</div>
     <div class="frame-zh">${esc(f.zh)}</div>
     <div class="ttsrow">
-      <button class="tts" data-say="${esc(f.orig.en)}" data-lang="en-US" data-rate="0.95">🔊 原句</button>
-      <button class="tts" data-say="${esc(f.orig.en)}" data-lang="en-US" data-rate="0.62">🐢 慢速</button>
+      <button class="tts" data-act="clip" data-fid="${f.id}" data-rate="1">🎬 原声</button>
+      <button class="tts" data-act="clip" data-fid="${f.id}" data-rate="0.75">🐢 原声慢速</button>
     </div>
   </div>`;
 
@@ -647,8 +579,8 @@ function renderDone(rec){
     <p class="bigtitle">今天的任务完成了</p>
     <p class="center muted" style="margin:0 0 10px;font-size:14px">${esc(f.frame)}　<span class="chip ${allPass?'s2':'s1'}">${allPass ? '能换 ✓' : '学完 · 明天再练一遍'}</span></p>`;
   h += `<div class="ttsrow" style="justify-content:center">
-      <button class="tts" data-say="${esc(f.orig.en)}" data-lang="en-US" data-rate="0.95">🔊 再听原句</button>
-      <button class="tts" data-say="${esc(f.orig.en)}" data-lang="en-US" data-rate="0.62">🐢 慢速</button>
+      <button class="tts" data-act="clip" data-fid="${f.id}" data-rate="1">🔁 再听原声</button>
+      <button class="tts" data-act="clip" data-fid="${f.id}" data-rate="0.75">🐢 原声慢速</button>
     </div></div>`;
   h += `<div class="card"><h2>今天的记录</h2>`;
   (rec.items || []).forEach(it => {
@@ -664,7 +596,7 @@ function renderDone(rec){
       <div class="muted" style="font-size:13px">先回说今天这 3 句，再学：</div>
       <div class="frame-big" style="font-size:19px;margin-top:4px">${esc(next.frame)}</div>
       <div class="frame-zh">${esc(next.zh)}</div>
-      <div class="ttsrow"><button class="tts" data-say="${esc(next.orig.en)}" data-lang="en-US" data-rate="0.95">🔊 先听一下</button></div>
+      <div class="ttsrow"><button class="tts" data-act="clip" data-fid="${next.id}" data-rate="1">🔊 先听一下原声</button></div>
     </div>`;
   } else if (next && next.id === rec.frameId){
     h += `<div class="card"><div class="muted" style="font-size:13.5px">明天把同一个框架再练一遍（还差一点就“能换”了）。</div></div>`;
@@ -681,8 +613,8 @@ function renderDone(rec){
 
 /* ---------- TAB: frames ---------- */
 function renderFrames(){
-  let h = `<div class="banner">18 个框架 · 每天 1 个 · 3 周把第一集练成“能拆能换”。点任意一个可以听原句或单独练。</div>`;
-  [1,2,3].forEach(w => {
+  let h = `<div class="banner">${FRAMES.length} 个框架 · 每天 1 个 · ${WEEKS} 周把第一集练成“能拆能换”。点任意一个可以听原句或单独练。</div>`;
+  WEEK_LIST.forEach(w => {
     h += `<div class="week-h">第 ${w} 周 · ${FRAMES.filter(f=>f.week===w).length} 个框架</div>`;
     FRAMES.filter(f => f.week === w).forEach(f => {
       const st = frameState(f.id);
@@ -705,8 +637,8 @@ function openFrame(id){
     <div class="frame-zh">${esc(f.zh)}</div>
     <div class="orig"><div class="en">${esc(f.orig.en)}</div><div class="zh">${esc(f.orig.zh)}</div></div>
     <div class="ttsrow">
-      <button class="tts" data-say="${esc(f.orig.en)}" data-lang="en-US" data-rate="0.95">🔊 原句</button>
-      <button class="tts" data-say="${esc(f.orig.en)}" data-lang="en-US" data-rate="0.62">🐢 慢速</button>
+      <button class="tts" data-act="clip" data-fid="${f.id}" data-rate="1">🎬 原声</button>
+      <button class="tts" data-act="clip" data-fid="${f.id}" data-rate="0.75">🐢 原声慢速</button>
     </div>
     <div class="tip">${esc(f.tip)}</div>
     <div class="card" style="margin-top:12px">
@@ -774,7 +706,7 @@ function renderQuiz(){
   if (QZ && !QZ.done) return renderQuizQuestion();
   if (QZ && QZ.done) return renderQuizResult();
   let h = `<div class="banner">周测：每周 6 个框架，只看中文说原句。6 个里过 5 个 = 这周过关。</div>`;
-  [1,2,3].forEach(w => {
+  WEEK_LIST.forEach(w => {
     const fs = FRAMES.filter(f => f.week === w);
     const learnt = fs.filter(f => frameState(f.id) !== '未学').length;
     h += `<div class="card">
@@ -858,12 +790,12 @@ function renderStats(){
   const st = streak();
   const totDays = Object.keys(state.days).filter(k => state.days[k] && state.days[k].done).length;
   let h = `<div class="statgrid">
-    <div class="stat"><b>${can}<span style="font-size:13px;color:var(--muted)">/18</span></b><small>能换</small></div>
+    <div class="stat"><b>${can}<span style="font-size:13px;color:var(--muted)">/${FRAMES.length}</span></b><small>能换</small></div>
     <div class="stat"><b>${learnt}</b><small>学过</small></div>
     <div class="stat"><b>${st}</b><small>连续天数</small></div>
   </div>`;
-  h += `<div class="card"><h2>18 个框架</h2>`;
-  [1,2,3].forEach(w => {
+  h += `<div class="card"><h2>${FRAMES.length} 个框架</h2>`;
+  WEEK_LIST.forEach(w => {
     h += `<div class="week-h" style="margin:8px 0 4px">第 ${w} 周</div><div class="dots">`;
     FRAMES.filter(f => f.week === w).forEach(f => {
       const s = frameState(f.id);
@@ -999,6 +931,7 @@ document.addEventListener('click', (ev) => {
     }
     case 'reveal': revealAnswer(key, storeName); break;
     case 'startday': startDay(); break;
+    case 'clip': playClip(parseInt(t.dataset.fid, 10), parseFloat(t.dataset.rate || '1')); break;
     case 'skipreview': if (W){ W.reviewSkipped = true; rerenderKeepScroll(); } break;
     case 'skipfree': if (W){ W.freeSkipped = true; rerenderKeepScroll(); } break;
     case 'finish': finishDay(); break;
