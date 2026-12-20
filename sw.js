@@ -1,5 +1,5 @@
 /* Service worker: cache the app shell so it opens offline; never cache API calls. */
-const CACHE = 'ys-ep1-v3';
+const CACHE = 'ys-ep1-v4';
 const ASSETS = [
   './',
   './index.html',

@@ -259,7 +259,7 @@ function gradeItem(o, said){
     }
   }
   if (!best) best = {score:0, a:[], missing:[], extra:[], ref:o.target};
-  best.passed = best.score >= 0.9;
+  best.passed = best.score >= 0.85;
   return best;
 }
 function targetDisplay(ref, missingWords){
@@ -286,9 +286,31 @@ function speak(text, lang, rate){
   } catch(e){}
 }
 
-/* ---------- ASR ---------- */
+/* ---------- ASR (iOS-safe) ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 let ACTIVE_REC = null;
+
+/* iOS 上 WebKit 的 SpeechRecognition 有已知问题（WebKit bug 321436 / 326069）：
+   播放过 <audio>、或停止过一次识别之后，后面的识别会话会「听到静音」——
+   只响 start 不给结果。社区验证过的绕过办法：每次识别前先用 speechSynthesis
+   播一句很短的话，等它播完（end）再 start()，并且不主动 stop()/abort()。 */
+function iosPrime(){
+  return new Promise((resolve) => {
+    if (!IS_IOS || !HAS_TTS) { resolve(); return; }
+    let done = false;
+    const fin = () => { if (done) return; done = true; setTimeout(resolve, 350); };
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance('请说');
+      u.lang = 'zh-CN'; u.rate = 1.1; u.volume = 1;
+      u.onend = fin; u.onerror = fin;
+      window.speechSynthesis.speak(u);
+    } catch(e){ fin(); }
+    setTimeout(fin, 1800);
+  });
+}
+
 function listenOnce(onPartial){
   return new Promise((resolve, reject) => {
     if (!SR) { reject(new Error('no-sr')); return; }
@@ -296,7 +318,19 @@ function listenOnce(onPartial){
     try { r = new SR(); } catch(e){ reject(e); return; }
     r.lang = 'en-US'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
     let finalText = '';
+    let gotSpeech = false;
+    let finished = false;
+    let watchdog = null;
+    const finish = (fn, arg) => {
+      if (finished) return;
+      finished = true;
+      if (watchdog) clearTimeout(watchdog);
+      if (ACTIVE_REC === r) ACTIVE_REC = null;
+      fn(arg);
+    };
+    r.onspeechstart = () => { gotSpeech = true; };
     r.onresult = (e) => {
+      gotSpeech = true;
       let interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++){
         const t = e.results[i][0].transcript;
@@ -304,10 +338,22 @@ function listenOnce(onPartial){
       }
       if (onPartial) onPartial((finalText || interim).trim());
     };
-    r.onerror = (e) => { reject(new Error(e.error || 'error')); };
-    r.onend = () => { if (ACTIVE_REC === r) ACTIVE_REC = null; resolve(finalText.trim()); };
+    r.onerror = (e) => {
+      const code = (e && e.error) || 'error';
+      if (code === 'no-speech' && gotSpeech) { finish(resolve, finalText.trim()); return; }
+      finish(reject, new Error(code));
+    };
+    r.onend = () => finish(resolve, finalText.trim());
     ACTIVE_REC = r;
-    try { r.start(); } catch(e){ ACTIVE_REC = null; reject(e); }
+    try { r.start(); } catch(e){ ACTIVE_REC = null; reject(e); return; }
+    // 看门狗：8 秒内既没听到说话也没结果 → 这次会话「聋了」（iOS 上常见）
+    watchdog = setTimeout(() => {
+      if (finished) return;
+      if (!gotSpeech && !finalText){
+        try { r.stop(); } catch(e){}
+        setTimeout(() => { if (!finished){ try { r.abort(); } catch(e){} finish(reject, new Error('silent')); } }, 900);
+      }
+    }, 8000);
   });
 }
 const SR_ERR = {
@@ -316,6 +362,7 @@ const SR_ERR = {
   'no-speech':'没听到声音，靠近一点再试一次。',
   'network':'语音识别需要联网，检查网络再试。',
   'audio-capture':'找不到麦克风。',
+  'silent':'iPhone 的语音识别这次没反应（iOS 系统的已知问题）。可以：把 App 划到后台再切回来试试；或重开一次；也可以直接打字。',
   'aborted':'已停止。'
 };
 
@@ -864,16 +911,18 @@ async function doListen(key, storeName){
   if (!SR) return;
   const o = ITEMOPTS[key];
   if (!o) return;
-  if (LSN === key){ try { ACTIVE_REC && ACTIVE_REC.stop(); } catch(e){} return; }
-  if (LSN) { try { ACTIVE_REC && ACTIVE_REC.stop(); } catch(e){} }  // stop the other one
+  if (LSN === key){ if (!IS_IOS){ try { ACTIVE_REC && ACTIVE_REC.stop(); } catch(e){} } return; }
+  if (LSN) { if (IS_IOS) return; try { ACTIVE_REC && ACTIVE_REC.stop(); } catch(e){} }
   LSN = key; LSN_TEXT = '';
   rerenderKeepScroll();
   let text = '';
   try {
+    await iosPrime();
     text = await listenOnce((pt) => { LSN_TEXT = pt; const box = $(`[data-item="${key}"] .fb.near`); if (box) box.textContent = '正在听… ' + pt; });
   } catch(e){
     LSN = null; LSN_TEXT = '';
-    const err = e && e.message && SR_ERR[e.message] ? SR_ERR[e.message] : ('语音识别出错了：' + (e && e.message || e) + '。可以改用打字。');
+    const code = e && e.message;
+    const err = code && SR_ERR[code] ? SR_ERR[code] : ('语音识别出错了：' + (code || e) + '。可以改用打字。');
     S[storeName][key] = {err, text:'', score:0, passed:false, revealed:false, free:!!o.free, ref:o.target||''};
     rerenderKeepScroll(); return;
   }
