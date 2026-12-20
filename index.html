@@ -272,15 +272,43 @@ const HAS_TTS = ('speechSynthesis' in window);
 let VOICES = [];
 function loadVoices(){ try { VOICES = window.speechSynthesis.getVoices() || []; } catch(e){ VOICES = []; } }
 if (HAS_TTS){ loadVoices(); window.speechSynthesis.onvoiceschanged = loadVoices; }
+function pickVoice(lang){
+  if (!VOICES.length) loadVoices();
+  const pre = (lang || 'en-US').slice(0,2).toLowerCase();
+  const vs = VOICES.filter(v => v.lang && v.lang.toLowerCase().startsWith(pre));
+  if (pre === 'en'){
+    const us = vs.filter(v => /^en[-_]us/i.test(v.lang));
+    const pref = [/samantha/i, /ava/i, /zoe/i, /google us english/i, /allison/i, /natural|neural|enhanced|premium/i, /alex/i, /aaron/i, /nicky/i];
+    for (const re of pref){ const v = us.find(x => re.test(x.name)); if (v) return v; }
+    if (us.length) return us[0];
+  }
+  return vs.find(x => /google|natural|neural|online/i.test(x.name)) || vs[0] || null;
+}
+/* 让每句听起来有语气/情绪：按句子内容确定性地给一点音高和语速变化，
+   感叹句更高更快、问句升调、省略号变慢变低 —— 不是平铺直叙的机器人音 */
+function emoParams(text){
+  const t = (text || '').trim();
+  let hsh = 0;
+  for (let i = 0; i < t.length; i++) hsh = (hsh * 31 + t.charCodeAt(i)) & 0xffff;
+  const r1 = (hsh % 97) / 97, r2 = ((hsh >> 5) % 89) / 89;
+  let pitch = 0.96 + r1 * 0.18;      // 0.96–1.14 语调起伏
+  let mul = 0.94 + r2 * 0.10;        // 0.94–1.04 语速起伏
+  if (/[!！]\s*$/.test(t)) { pitch += 0.14; mul += 0.04; }
+  else if (t.includes('...') || t.includes('…')) { pitch -= 0.05; mul -= 0.08; }
+  else if (/\?\s*$/.test(t)) { pitch += 0.12; }
+  return { pitch: Math.min(2, Math.max(0.5, pitch)), mul: Math.max(0.7, mul) };
+}
 function speak(text, lang, rate){
   if (!HAS_TTS || !text) return;
   try {
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = lang || 'en-US'; u.rate = rate || 0.95; u.pitch = 1;
-    if (!VOICES.length) loadVoices();
-    const vs = VOICES.filter(v => v.lang && v.lang.toLowerCase().startsWith(u.lang.slice(0,2).toLowerCase()));
-    let v = vs.find(x => /google|natural|online|samantha|siri/i.test(x.name)) || vs[0];
+    const emo = emoParams(text);
+    const lg = lang || 'en-US';
+    u.lang = lg;
+    u.rate = Math.min(2, Math.max(0.5, (rate || 0.95) * emo.mul));
+    u.pitch = emo.pitch;
+    const v = pickVoice(lg);
     if (v) u.voice = v;
     window.speechSynthesis.speak(u);
   } catch(e){}
@@ -420,6 +448,9 @@ function itemCardHTML(key, storeName, o, locked){
   if (SR){
     const rec = (LSN === key);
     h += `<button class="mic-btn ${rec?'rec':''}" data-act="mic" data-key="${key}" ${locked?'disabled':''}>${rec ? '⏺ 聆听中…点此停止' : (r ? '🎤 再说一次' : '🎤 说英文')}</button>`;
+  }
+  if (!o.free && o.target){
+    h += `<button class="tts" data-say="${esc(o.target)}" data-lang="en-US" data-rate="0.95" ${locked?'disabled':''}>🔊 听</button>`;
   }
   if (!o.free){
     h += `<button class="btn ghost small" data-act="reveal" data-key="${key}" ${locked?'disabled':''}>看答案</button>`;
