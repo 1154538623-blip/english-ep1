@@ -49,7 +49,7 @@ button{font-family:inherit;font-size:inherit;color:inherit;cursor:pointer}
 main{padding:14px 14px 110px}
 nav{
   position:fixed; bottom:0; left:50%; transform:translateX(-50%); width:100%; max-width:520px; z-index:30;
-  display:grid; grid-template-columns:repeat(4,1fr);
+  display:grid; grid-template-columns:repeat(6,1fr);
   background:color-mix(in srgb,var(--card) 94%,transparent); backdrop-filter:blur(10px);
   border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom);
 }
@@ -143,6 +143,46 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:1
 .nearTxt{color:var(--warn);font-weight:650}
 .badTxt{color:var(--bad);font-weight:650}
 .loading{opacity:0}
+
+/* ---------- 句子库 / 单词模块 ---------- */
+.srow{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:8px;overflow:hidden}
+.srow.cur{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.srow-top{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;cursor:pointer}
+.snum{flex:none;width:34px;font-size:12px;color:var(--muted);padding-top:3px;font-variant-numeric:tabular-nums}
+.smain{flex:1;min-width:0}
+.sen{font-size:16px;line-height:1.55;font-weight:600}
+.szh{font-size:13.5px;color:var(--muted);margin-top:2px}
+.sen.masked,.szh.masked{filter:blur(6px);user-select:none}
+.sbadge{flex:none;color:var(--accent);font-size:13px;padding-top:2px}
+.srow-x{padding:0 12px 12px 46px;display:flex;flex-direction:column;gap:8px}
+.sacts{display:flex;flex-wrap:wrap;gap:6px}
+.w-lnk{cursor:pointer;border-bottom:1px dashed transparent}
+.w-lnk:hover{color:var(--accent);border-bottom-color:var(--accent)}
+.wbig{font-size:30px;font-weight:700;letter-spacing:.3px}
+.wipa{color:var(--muted);font-size:15px;margin:2px 0 8px}
+.wzh{font-size:16px;margin:10px 0 6px}
+.wex{border-left:3px solid var(--accent);padding:6px 10px;background:var(--soft);border-radius:8px;margin-top:8px}
+.wex .en{font-weight:600}
+.wex .zh{font-size:13px;color:var(--muted);margin-top:2px}
+.wrow{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 12px;margin-bottom:6px}
+.wrow .ww{font-weight:700;font-size:16px;min-width:130px}
+.wrow .wp{color:var(--muted);font-size:12.5px;min-width:130px}
+.wrow .wz{flex:1;font-size:13.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.wchip{font-size:11.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap;color:var(--muted)}
+.wchip.know{background:var(--soft);color:var(--accent);border-color:var(--accent)}
+.wchip.learn{color:var(--warn)}
+.wchip.bad{color:var(--bad)}
+.sentctl{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;background:none;padding:6px 10px;font-size:12.5px;color:var(--muted)}
+.seg button.on{background:var(--soft);color:var(--accent);font-weight:650}
+.splaybar{font-size:13px;color:var(--accent);margin-top:8px;min-height:18px}
+.tts.on,.btn.ghost.on{background:var(--soft);color:var(--accent);border-color:var(--accent)}
+.wlist{max-height:none}
+.sgoto{display:inline-flex;gap:4px;align-items:center}
+.sgoto input{width:70px;padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:13px}
+@media (max-width:899px){ .wrow .wp{display:none} .wrow .ww{min-width:90px} }
+
 /* ---------- 电脑端（≥900px）：左侧导航 + 宽屏内容，手机端样式保持不变 ---------- */
 @media (min-width:900px){
   body{max-width:none;border:0;background:var(--bg)}
@@ -192,11 +232,15 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:1
 <nav id="nav">
   <button data-tab="today" class="on"><b>🎧</b>今天</button>
   <button data-tab="frames"><b>🧩</b>框架</button>
+  <button data-tab="sent"><b>🎬</b>句子</button>
+  <button data-tab="words"><b>📚</b>单词</button>
   <button data-tab="quiz"><b>📝</b>周测</button>
   <button data-tab="stats"><b>📊</b>进度</button>
 </nav>
 <div id="modal" hidden></div>
 <script src="frames.js"></script>
+<script src="sentences.js"></script>
+<script src="words.js"></script>
 <script>
 /* ---------- error collector (debug) ---------- */
 window.__errs = [];
@@ -430,7 +474,7 @@ const SR_ERR = {
 
 /* ---------- state ---------- */
 const LS_KEY = 'ys_ep1_v2';
-function defaultState(){ return {v:1, savedAt:0, frames:{}, days:{}, quiz:[], settings:{}}; }
+function defaultState(){ return {v:1, savedAt:0, frames:{}, days:{}, quiz:[], settings:{}, words:{}, sent:{}}; }
 let state = defaultState();
 async function initState(){
   let srv = null;
@@ -438,7 +482,7 @@ async function initState(){
   let loc = null;
   try { loc = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch(e){}
   state = (srv && (srv.savedAt || 0) >= ((loc && loc.savedAt) || 0)) ? srv : (loc || defaultState());
-  state.frames = state.frames || {}; state.days = state.days || {}; state.quiz = state.quiz || []; state.settings = state.settings || {};
+  state.frames = state.frames || {}; state.days = state.days || {}; state.quiz = state.quiz || []; state.settings = state.settings || {}; state.words = state.words || {}; state.sent = state.sent || {};
 }
 let saveTimer = null;
 function saveState(){
@@ -542,6 +586,8 @@ function playClip(id, rate){
   const f = FRAMES.find(x => x.id === id);
   if (!f) return;
   try { if (CLIP) { CLIP.pause(); CLIP = null; } } catch(e){}
+  try { if (SENTAUD) { SENTAUD.pause(); SENTAUD = null; } } catch(e){}
+  stopSentPlay();
   try {
     const a = new Audio(f.audio);
     a.playbackRate = rate || 1;
@@ -933,6 +979,14 @@ function renderStats(){
     <div class="stat"><b>${learnt}</b><small>学过</small></div>
     <div class="stat"><b>${st}</b><small>连续天数</small></div>
   </div>`;
+  const wcnt = {know:0, learn:0, bad:0, new:0};
+  WORDS.forEach(w => { wcnt[wordStatus(w.w)]++; });
+  const nsh = Object.keys(state.sent || {}).length;
+  h += `<div class="statgrid">
+    <div class="stat"><b>${wcnt.know}</b><small>认识单词</small></div>
+    <div class="stat"><b>${wcnt.learn + wcnt.bad}</b><small>在学/不认识</small></div>
+    <div class="stat"><b>${nsh}</b><small>跟说过句子</small></div>
+  </div>`;
   h += `<div class="card"><h2>${FRAMES.length} 个框架</h2>`;
   WEEK_LIST.forEach(w => {
     h += `<div class="week-h" style="margin:8px 0 4px">第 ${w} 周</div><div class="dots">`;
@@ -986,6 +1040,8 @@ function render(){
   $$('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === TAB));
   if (TAB === 'today') renderToday();
   else if (TAB === 'frames') renderFrames();
+  else if (TAB === 'sent') renderSent();
+  else if (TAB === 'words') renderWords();
   else if (TAB === 'quiz') renderQuiz();
   else renderStats();
 }
@@ -995,7 +1051,7 @@ function rerenderKeepScroll(){
   window.scrollTo(0, y);
   if (m != null){ const s = $('#modal .sheet'); if (s) s.scrollTop = m; }
 }
-function switchTab(t){ TAB = t; LSN = null; LSN_TEXT = ''; DAYDONE = null; closeModal(); render(); window.scrollTo(0, 0); }
+function switchTab(t){ if (TAB === 'sent') stopSentPlay(); TAB = t; LSN = null; LSN_TEXT = ''; DAYDONE = null; closeModal(); render(); window.scrollTo(0, 0); }
 
 function closeModal(){ $('#modal').hidden = true; $('#modal').innerHTML = ''; }
 
@@ -1072,12 +1128,48 @@ document.addEventListener('click', (ev) => {
     }
     case 'reveal': revealAnswer(key, storeName); break;
     case 'startday': startDay(); break;
-    case 'clip': playClip(parseInt(t.dataset.fid, 10), parseFloat(t.dataset.rate || '1')); break;
+    case 'clip': stopSentPlay(); playClip(parseInt(t.dataset.fid, 10), parseFloat(t.dataset.rate || '1')); break;
     case 'skipreview': if (W){ W.reviewSkipped = true; rerenderKeepScroll(); } break;
     case 'skipfree': if (W){ W.freeSkipped = true; rerenderKeepScroll(); } break;
     case 'finish': finishDay(); break;
     case 'nextframe': DAYDONE = null; startDay(); break;
     case 'stoptoday': DAYDONE = null; render(); break;
+    case 'stog': { const si = parseInt(t.dataset.si, 10); SOPEN = (SOPEN === si) ? null : si; rerenderKeepScroll(); break; }
+    case 'sentplay': {
+      if (SP && SP.playing){ stopSentPlay(); render(); }
+      else { sentPlay(SOPEN || 1); render(); }
+      break;
+    }
+    case 'sgap': { state.settings.sgap = parseInt(t.dataset.v, 10); saveState(); if (SP) SP.gap = state.settings.sgap; rerenderKeepScroll(); break; }
+    case 'srate': { state.settings.srate = parseFloat(t.dataset.v); saveState(); if (SP) SP.rate = state.settings.srate; rerenderKeepScroll(); break; }
+    case 'smasken': { state.settings.smasken = !state.settings.smasken; saveState(); rerenderKeepScroll(); break; }
+    case 'smaskzh': { state.settings.smaskzh = !state.settings.smaskzh; saveState(); rerenderKeepScroll(); break; }
+    case 'splay': playSent(parseInt(t.dataset.si, 10), parseFloat(t.dataset.rate || '1')); break;
+    case 'sshadow': sentShadow(parseInt(t.dataset.si, 10)); break;
+    case 'srec': toggleRec('s' + t.dataset.si); break;
+    case 'sshown': {
+      const si = parseInt(t.dataset.si, 10);
+      state.sent = state.sent || {};
+      if (state.sent[si]) delete state.sent[si]; else state.sent[si] = Date.now();
+      saveState(); rerenderKeepScroll(); break;
+    }
+    case 'wordpop': openWord(t.dataset.w); break;
+    case 'wset': setWordStatus(t.dataset.w, t.dataset.st); openWord(t.dataset.w); if (TAB === 'words') renderWords(); break;
+    case 'wreview': startWReview(t.dataset.mode || 'due'); break;
+    case 'wrev_show': if (WREV){ WREV.shown = true; render(); } break;
+    case 'wrev_set': if (WREV){ setWordStatus(WREV.list[WREV.idx].w, t.dataset.st); WREV.idx++; WREV.shown = false; render(); } break;
+    case 'wreview_done': WREV = null; render(); break;
+    case 'wfilter': WF = t.dataset.v; render(); break;
+    case 'sgoto': {
+      const inp = document.getElementById('sgotoin');
+      const n = parseInt(inp ? inp.value : '0', 10);
+      if (n >= 1 && n <= SENTS.length){
+        SOPEN = n; render();
+        const el = document.getElementById('srow' + n);
+        if (el) el.scrollIntoView({block: 'center'});
+      }
+      break;
+    }
     case 'redo': if (state.days[todayStr()]){ delete state.days[todayStr()]; const f = currentFrame(); if (f && state.frames[f.id] && state.frames[f.id].state === '学完') delete state.frames[f.id]; saveState(); W = null; render(); } break;
     case 'goto': switchTab(t.dataset.tab); break;
     case 'frame': openFrame(parseInt(t.dataset.fid, 10)); break;
@@ -1126,6 +1218,323 @@ document.addEventListener('keydown', (ev) => {
     if (btn && !btn.disabled) btn.click();
   }
 });
+
+
+/* ================= 整集句子 · 听读连播 ================= */
+const SENTS = window.SENTENCES || [];
+const WORDS = window.WORDS || [];
+const WORDMAP = {};
+WORDS.forEach(w => { WORDMAP[w.w.toLowerCase()] = w; });
+let SOPEN = null;        // 展开的句子号
+let SP = null;           // 连播状态 {i, playing, audio, timer, gap, rate}
+let SENTAUD = null;      // 单句播放器
+let SLSN = null;         // 正在跟说的句子
+let SRES = {};           // 句子跟说结果
+let REC = null;          // 录音器 {key, mr, stream}
+let RECS = {};           // key -> blob url
+let WF = 'all';          // 单词筛选
+let WREV = null;         // 单词复习 {list, idx, shown}
+
+function pad3(n){ return String(n).padStart(3, '0'); }
+function sentByI(i){ return SENTS[i - 1] || null; }
+function sentAudio(i){ return 'audio/s/' + pad3(i) + '.mp3'; }
+function sentShadowed(i){ return !!(state.sent && state.sent[i]); }
+
+function sentTextHTML(s, plain){
+  let out = '';
+  const parts = s.t.split(/(\s+)/);
+  for (const p of parts){
+    if (/^\s+$/.test(p)){ out += p; continue; }
+    const key = p.toLowerCase().replace(/[^a-z'\-]/g, '');
+    let wi = WORDMAP[key] || null;
+    if (!wi && key.length > 3 && key.endsWith("'s")) wi = WORDMAP[key.slice(0, -2)] || null;
+    if (wi && !plain) out += `<span class="w-lnk" data-act="wordpop" data-w="${esc(wi.w)}">${esc(p)}</span>`;
+    else out += esc(p);
+  }
+  return out;
+}
+
+/* ---------- 连播 / 单句播放 ---------- */
+function stopSentPlay(){
+  if (SP){
+    SP.playing = false;
+    if (SP.audio){ try { SP.audio.onended = null; SP.audio.pause(); } catch(e){} }
+    if (SP.timer){ clearTimeout(SP.timer); }
+  }
+  SP = null;
+  document.querySelectorAll('.srow.cur').forEach(r => r.classList.remove('cur'));
+  const bar = $('#splaybar'); if (bar) bar.textContent = '';
+}
+function sentGapMs(){ return (state.settings && state.settings.sgap != null) ? state.settings.sgap : 3000; }
+function sentRate(){ return (state.settings && state.settings.srate) ? state.settings.srate : 1; }
+function sentPlay(fromI){
+  stopSentPlay();
+  if (SENTAUD){ try { SENTAUD.pause(); SENTAUD = null; } catch(e){} }
+  SP = {i: fromI, playing: true, gap: sentGapMs(), rate: sentRate(), audio: null, timer: null};
+  sentPlayStep();
+}
+function sentPlayStep(){
+  if (!SP || !SP.playing) return;
+  const s = sentByI(SP.i);
+  if (!s){ stopSentPlay(); render(); return; }
+  document.querySelectorAll('.srow.cur').forEach(r => r.classList.remove('cur'));
+  const row = document.getElementById('srow' + s.i);
+  if (row){ row.classList.add('cur'); try { row.scrollIntoView({block: 'center', behavior: 'smooth'}); } catch(e){} }
+  const bar = $('#splaybar'); if (bar) bar.textContent = '正在播：第 ' + s.i + ' 句 · ' + s.t;
+  const a = new Audio(sentAudio(s.i));
+  a.playbackRate = SP.rate || 1;
+  SP.audio = a;
+  a.onended = () => {
+    if (!SP || !SP.playing) return;
+    if (SP.i >= SENTS.length){ stopSentPlay(); render(); return; }
+    const g = SP.gap || 0;
+    if (g <= 0){ SP.i++; sentPlayStep(); }
+    else { SP.timer = setTimeout(() => { if (SP && SP.playing){ SP.i++; sentPlayStep(); } }, g); }
+  };
+  a.onerror = () => {
+    if (!SP || !SP.playing || SP.audio !== a) return;
+    SP.timer = setTimeout(() => { if (SP && SP.playing && SP.audio === a){ SP.i++; sentPlayStep(); } }, Math.max(1500, SP.gap || 0));
+  };
+  const pr = a.play();
+  if (pr && pr.catch) pr.catch(() => {
+    if (!SP || !SP.playing || SP.audio !== a) return;
+    SP.timer = setTimeout(() => { if (SP && SP.playing && SP.audio === a){ SP.i++; sentPlayStep(); } }, Math.max(1200, SP.gap || 0));
+  });
+}
+function playSent(i, rate){
+  stopSentPlay();
+  try { if (CLIP){ CLIP.pause(); CLIP = null; } } catch(e){}
+  try { if (SENTAUD){ SENTAUD.pause(); SENTAUD = null; } } catch(e){}
+  const s = sentByI(i); if (!s) return;
+  const a = new Audio(sentAudio(i));
+  a.playbackRate = rate || 1;
+  SENTAUD = a;
+  a.play().catch(() => { speak(s.t, 'en-US', (rate || 1) < 1 ? 0.62 : 0.95); });
+}
+
+/* ---------- 跟说（识别） ---------- */
+async function sentShadow(i){
+  if (!SR){ alert('这个浏览器不支持语音识别，点「🎙 录下自己」录音对比吧'); return; }
+  if (SLSN) return;
+  SLSN = i; SRES[i] = null; rerenderKeepScroll();
+  const s = sentByI(i);
+  try {
+    await iosPrime();
+    const said = await listenOnce(() => {});
+    if (!said){ SRES[i] = {err: '没听清，再试一次。'}; }
+    else {
+      const g = gradeItem({target: s.t, alts: []}, said);
+      g.said = said;
+      SRES[i] = g;
+      if (g.passed){
+        state.sent = state.sent || {};
+        if (!state.sent[i]){ state.sent[i] = Date.now(); saveState(); }
+      }
+    }
+  } catch(e){
+    SRES[i] = {err: (e && SR_ERR[e.message]) ? SR_ERR[e.message] : ('识别出错：' + ((e && e.message) || e))};
+  }
+  SLSN = null; rerenderKeepScroll();
+}
+
+/* ---------- 录音回放 ---------- */
+function toggleRec(key){
+  if (REC && REC.key === key){ try { REC.mr.stop(); } catch(e){} return; }
+  if (REC){ try { REC.mr._cancel = true; REC.mr.stop(); } catch(e){} REC = null; }
+  if (!navigator.mediaDevices || !window.MediaRecorder){ alert('这个浏览器不支持录音'); return; }
+  navigator.mediaDevices.getUserMedia({audio: true}).then(stream => {
+    let mr;
+    try { mr = new MediaRecorder(stream); } catch(e){ alert('录音启动失败'); try { stream.getTracks().forEach(x => x.stop()); } catch(e2){} return; }
+    const chunks = [];
+    mr.ondataavailable = ev => { if (ev.data && ev.data.size) chunks.push(ev.data); };
+    mr.onstop = () => {
+      try { stream.getTracks().forEach(x => x.stop()); } catch(e){}
+      if (mr._cancel){ REC = null; rerenderKeepScroll(); return; }
+      const blob = new Blob(chunks, {type: mr.mimeType || 'audio/webm'});
+      try { if (RECS[key]) URL.revokeObjectURL(RECS[key]); } catch(e){}
+      RECS[key] = URL.createObjectURL(blob);
+      REC = null; rerenderKeepScroll();
+    };
+    REC = {key, mr, stream};
+    try { mr.start(); } catch(e){ alert('录音启动失败'); REC = null; try { stream.getTracks().forEach(x => x.stop()); } catch(e2){} }
+    setTimeout(() => { if (REC && REC.mr === mr && mr.state === 'recording'){ try { mr.stop(); } catch(e){} } }, 15000);
+    rerenderKeepScroll();
+  }).catch(err => { alert('打不开麦克风：' + ((err && err.message) || err)); });
+}
+
+/* ---------- 句子库页面 ---------- */
+function renderSent(){
+  const nshadow = Object.keys(state.sent || {}).length;
+  const g = sentGapMs(), r = sentRate();
+  const mEn = !!(state.settings && state.settings.smasken);
+  const mZh = !!(state.settings && state.settings.smaskzh);
+  const playing = !!(SP && SP.playing);
+  let h = `<div class="card">
+    <div class="kicker">整集台词 · ${SENTS.length} 句 · 听 → 读 → 跟说</div>
+    <div class="muted" style="font-size:13px;line-height:1.8">已跟说 ${nshadow}/${SENTS.length} 句。点任意单词看释义；点句子展开「原声 / 慢速 / 跟说 / 录音」；「连播跟读」一句一句放，放完留出时间给你跟着说（从展开的那句开始）。</div>
+    <div class="sentctl">
+      <button class="btn ${playing ? 'ghost' : 'primary'} small" data-act="sentplay">${playing ? '⏹ 停止连播' : '▶ 连播跟读（从第 ' + (SOPEN || 1) + ' 句）'}</button>
+      <span class="seg">${[[0, '不停'], [2000, '停2秒'], [3000, '停3秒'], [5000, '停5秒']].map(a => `<button class="${g === a[0] ? 'on' : ''}" data-act="sgap" data-v="${a[0]}">${a[1]}</button>`).join('')}</span>
+      <span class="seg">${[[1, '1×'], [0.75, '0.75×']].map(a => `<button class="${r === a[0] ? 'on' : ''}" data-act="srate" data-v="${a[0]}">${a[1]}</button>`).join('')}</span>
+      <button class="tts ${mEn ? 'on' : ''}" data-act="smasken">${mEn ? '👁 英文已遮住' : '🙈 遮住英文'}</button>
+      <button class="tts ${mZh ? 'on' : ''}" data-act="smaskzh">${mZh ? '👁 中文已遮住' : '🙈 遮住中文'}</button>
+      <span class="sgoto"><input type="number" id="sgotoin" min="1" max="${SENTS.length}" placeholder="句号"><button class="tts" data-act="sgoto">跳到</button></span>
+    </div>
+    <div class="splaybar" id="splaybar">${playing ? '正在播：第 ' + SP.i + ' 句 · ' + (sentByI(SP.i) || {}).t : ''}</div>
+  </div>`;
+  h += `<div class="slist">`;
+  SENTS.forEach(s => {
+    const open = (SOPEN === s.i);
+    const cur = playing && SP.i === s.i;
+    h += `<div class="srow ${cur ? 'cur' : ''}" id="srow${s.i}">
+      <div class="srow-top" data-act="stog" data-si="${s.i}">
+        <span class="snum">${s.i}</span>
+        <div class="smain">
+          <div class="sen ${mEn ? 'masked' : ''}">${sentTextHTML(s)}</div>
+          <div class="szh ${mZh ? 'masked' : ''}">${esc(s.z)}</div>
+        </div>
+        <span class="sbadge">${sentShadowed(s.i) ? '✓' : ''}</span>
+      </div>`;
+    if (open){
+      const rr = SRES[s.i];
+      h += `<div class="srow-x">
+        <div class="sacts">
+          <button class="tts" data-act="splay" data-si="${s.i}" data-rate="1">🎬 原声</button>
+          <button class="tts" data-act="splay" data-si="${s.i}" data-rate="0.75">🐢 慢速</button>
+          ${SR ? `<button class="mic-btn ${SLSN === s.i ? 'rec' : ''}" data-act="sshadow" data-si="${s.i}">${SLSN === s.i ? '⏺ 正在听…' : '🎤 跟说'}</button>` : ''}
+          <button class="tts" data-act="srec" data-key="s${s.i}">${REC && REC.key === 's' + s.i ? '⏹ 停止录音' : '🎙 录下自己'}</button>
+          <button class="tts" data-act="sshown" data-si="${s.i}">${sentShadowed(s.i) ? '✓ 已跟说（点取消）' : '✓ 标记已跟说'}</button>
+        </div>
+        ${RECS['s' + s.i] ? `<div><audio controls src="${RECS['s' + s.i]}"></audio></div>` : ''}
+        ${rr && rr.err ? `<div class="fb bad">${esc(rr.err)}</div>` : ''}
+        ${rr && !rr.err ? `<div class="fb ${rr.passed ? 'ok' : (rr.score >= 0.55 ? 'near' : 'bad')}">${rr.passed ? '✅ 像了 · ' + pct(rr.score) + '%' : '🔁 再试一次 · ' + pct(rr.score) + '%'}</div>
+          ${rr.said ? `<div class="fb-said">识别到：<b>${esc(rr.said)}</b></div>` : ''}
+          ${rr.missing && rr.missing.length ? `<div class="fb-tgt">漏了：<b>${esc(rr.missing.join(' '))}</b></div>` : ''}` : ''}
+      </div>`;
+    }
+    h += `</div>`;
+  });
+  h += `</div>`;
+  $('#main').innerHTML = h;
+}
+
+/* ---------- 单词模块 ---------- */
+function wordRec(w){ return (state.words && state.words[w]) || null; }
+function wordStatus(w){ const r = wordRec(w); return r ? r.st : 'new'; }
+function wordDueNow(w){ const r = wordRec(w); return !!(r && r.st !== 'know' && (r.due || 0) <= Date.now()); }
+function setWordStatus(w, st){
+  state.words = state.words || {};
+  const prev = state.words[w] || {seen: 0};
+  const now = Date.now();
+  const seen = (prev.seen || 0) + 1;
+  let due;
+  if (st === 'bad') due = now + 4 * 3600e3;
+  else if (st === 'learn') due = now + 24 * 3600e3;
+  else due = now + Math.min(30, 4 * Math.pow(2, Math.min(seen - 1, 4))) * 24 * 3600e3;
+  state.words[w] = {st, seen, at: now, due};
+  saveState();
+}
+function wordStatusLabel(st){ return st === 'know' ? '认识' : st === 'learn' ? '在学' : st === 'bad' ? '不认识' : '没学'; }
+function openWord(w){
+  const wi = WORDMAP[String(w || '').toLowerCase()];
+  if (!wi) return;
+  const s = sentByI(wi.i);
+  const st = wordStatus(wi.w);
+  let h = `<div class="sheet">
+    <div class="sheet-top"><b>单词 · ${esc(wi.c || '')} · ${wi.t === 'n' ? '小众词' : '常用词'}</b><button class="close" data-act="closemodal">关闭</button></div>
+    <div class="wbig">${esc(wi.w)}</div>
+    <div class="wipa">${esc(wi.p)}</div>
+    <div class="ttsrow">
+      <button class="tts" data-say="${esc(wi.w)}" data-lang="en-US" data-rate="0.85">🔊 听单词</button>
+      ${s ? `<button class="tts" data-act="splay" data-si="${s.i}" data-rate="1">🎬 听例句</button><button class="tts" data-act="splay" data-si="${s.i}" data-rate="0.75">🐢 例句慢速</button>` : ''}
+    </div>
+    <div class="wzh">${esc(wi.z)}</div>
+    ${s ? `<div class="wex"><div class="en">${sentTextHTML(s)}</div><div class="zh">${esc(s.z)}</div></div>` : ''}
+    <div class="acts" style="margin-top:14px">
+      <button class="btn ${st === 'bad' ? 'primary' : 'ghost'} small" data-act="wset" data-w="${esc(wi.w)}" data-st="bad">不认识</button>
+      <button class="btn ${st === 'learn' ? 'primary' : 'ghost'} small" data-act="wset" data-w="${esc(wi.w)}" data-st="learn">在学</button>
+      <button class="btn ${st === 'know' ? 'primary' : 'ghost'} small" data-act="wset" data-w="${esc(wi.w)}" data-st="know">认识</button>
+    </div>
+  </div>`;
+  $('#modal').innerHTML = h; $('#modal').hidden = false;
+}
+function renderWords(){
+  if (WREV) return renderWordReview();
+  const cnt = {n: 0, c: 0, new: 0, bad: 0, learn: 0, know: 0};
+  WORDS.forEach(w => { cnt[w.t]++; cnt[wordStatus(w.w)]++; });
+  const due = WORDS.filter(w => wordDueNow(w.w));
+  let h = `<div class="card">
+    <div class="kicker">本集生词 · ${WORDS.length} 个（小众 ${cnt.n} · 常用 ${cnt.c}）</div>
+    <div class="muted" style="font-size:13px;line-height:1.8">认识 ${cnt.know} · 在学 ${cnt.learn} · 不认识 ${cnt.bad} · 没学 ${cnt.new}。每个词都配了剧里原句和原声：先听原句记住这个词，再标「不认识 / 在学 / 认识」，到期的会自动回来找你复习。</div>
+    <div class="acts" style="margin-top:10px">
+      <button class="btn primary" data-act="wreview" data-mode="due">${due.length ? '复习到期的 ' + due.length + ' 个' : '开始复习（到期/没学）'}</button>
+      <button class="btn ghost" data-act="wreview" data-mode="all">全部过一遍</button>
+    </div>
+  </div>`;
+  h += `<div class="card" style="padding:10px 12px"><div class="sentctl" style="margin-top:0">
+    ${[['all', '全部'], ['n', '小众词'], ['c', '常用词'], ['bad', '不认识'], ['learn', '在学'], ['know', '认识'], ['new', '没学']].map(a => `<button class="tts ${WF === a[0] ? 'on' : ''}" data-act="wfilter" data-v="${a[0]}">${a[1]}</button>`).join('')}
+  </div></div>`;
+  const list = WORDS.filter(w => WF === 'all' ? true : (WF === 'n' || WF === 'c') ? w.t === WF : wordStatus(w.w) === WF);
+  h += `<div class="wlist">`;
+  list.forEach(w => {
+    const st = wordStatus(w.w);
+    h += `<div class="wrow">
+      <span class="ww">${esc(w.w)}</span>
+      <span class="wp">${esc(w.p)}</span>
+      <span class="wz" data-act="wordpop" data-w="${esc(w.w)}">${esc(w.z)}</span>
+      <span class="wchip ${st}">${wordStatusLabel(st)}</span>
+      <button class="tts" data-say="${esc(w.w)}" data-lang="en-US" data-rate="0.85">🔊</button>
+      <button class="tts" data-act="splay" data-si="${w.i}" data-rate="1">▶</button>
+    </div>`;
+  });
+  h += `</div>`;
+  $('#main').innerHTML = h;
+}
+function startWReview(mode){
+  let list;
+  if (mode === 'due'){
+    list = WORDS.filter(w => wordDueNow(w.w) || wordStatus(w.w) === 'new');
+  } else {
+    list = WORDS.slice();
+  }
+  if (!list.length){ list = WORDS.slice(); }
+  const order = {bad: 0, new: 1, learn: 2, know: 3};
+  list.sort((a, b) => order[wordStatus(a.w)] - order[wordStatus(b.w)]);
+  WREV = {list, idx: 0, shown: false};
+  render(); window.scrollTo(0, 0);
+}
+function renderWordReview(){
+  const it = WREV.list[WREV.idx];
+  if (!it){
+    $('#main').innerHTML = `<div class="card center"><div class="celebrate">🎉</div><p class="bigtitle">这一轮单词复习完了</p><p class="muted">本轮共 ${WREV.list.length} 个。到期的词会按「不认识 4 小时后 / 在学 1 天后 / 认识 4 天后」再回来。</p><div class="acts" style="justify-content:center;margin-top:10px"><button class="btn primary" data-act="wreview_done">返回单词页</button></div></div>`;
+    return;
+  }
+  const s = sentByI(it.i);
+  const st = wordStatus(it.w);
+  let h = `<div class="card">
+    <div class="kicker">单词复习 ${WREV.idx + 1}/${WREV.list.length} · ${it.t === 'n' ? '小众词' : '常用词'} · ${esc(it.c || '')}</div>
+    <div class="wbig" style="font-size:34px;margin-top:6px">${esc(it.w)}</div>
+    <div class="wipa">${esc(it.p)}</div>
+    <div class="ttsrow">
+      <button class="tts" data-say="${esc(it.w)}" data-lang="en-US" data-rate="0.85">🔊 听单词</button>
+      ${s ? `<button class="tts" data-act="splay" data-si="${s.i}" data-rate="1">🎬 听例句（含这个词）</button>` : ''}
+    </div>`;
+  if (!WREV.shown){
+    h += `<div class="muted" style="font-size:13px;margin-top:12px">先在脑子里想它的意思，再点下面按钮看释义。</div>
+      <div class="acts" style="margin-top:10px"><button class="btn primary" style="flex:1" data-act="wrev_show">显示释义</button></div>`;
+  } else {
+    h += `<div class="wzh">${esc(it.z)}</div>`;
+    if (s) h += `<div class="wex"><div class="en">${sentTextHTML(s)}</div><div class="zh">${esc(s.z)}</div></div>`;
+    h += `<div class="acts" style="margin-top:14px">
+      <button class="btn ghost" style="flex:1;color:var(--bad)" data-act="wrev_set" data-st="bad">不认识</button>
+      <button class="btn ghost" style="flex:1;color:var(--warn)" data-act="wrev_set" data-st="learn">在学</button>
+      <button class="btn primary" style="flex:1" data-act="wrev_set" data-st="know">认识</button>
+    </div>`;
+  }
+  h += `<div class="muted" style="font-size:12px;margin-top:10px">当前标记：${wordStatusLabel(st)}</div>
+  </div>`;
+  $('#main').innerHTML = h;
+}
 
 /* ---------- boot ---------- */
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

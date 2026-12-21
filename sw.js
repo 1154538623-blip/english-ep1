@@ -1,9 +1,11 @@
 /* Service worker: cache the app shell so it opens offline; never cache API calls. */
-const CACHE = 'ys-ep1-v7';
+const CACHE = 'ys-ep1-v8';
 const ASSETS = [
   './',
   './index.html',
   './frames.js',
+  './sentences.js',
+  './words.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
