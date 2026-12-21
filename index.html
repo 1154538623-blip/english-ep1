@@ -448,6 +448,13 @@ function saveState(){
     fetch('api/state', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(state)}).catch(()=>{});
   } catch(e){}
 }
+function daySessions(rec){
+  // 兼容旧数据：老记录没有 sessions 字段，只有 frameId/items
+  if (!rec) return [];
+  if (Array.isArray(rec.sessions) && rec.sessions.length) return rec.sessions;
+  if (rec.frameId) return [{frameId: rec.frameId, at: rec.at || 0, state: rec.state, items: rec.items || [], free: rec.free || ''}];
+  return [];
+}
 function frameState(id){ return (state.frames[id] && state.frames[id].state) || '未学'; }
 function currentFrame(){
   const un = FRAMES.find(f => frameState(f.id) !== '能换');
@@ -465,6 +472,7 @@ const S = { R:{}, RQ:{} };   // item results by key
 let ITEMOPTS = {};           // key -> {zh, target, alts, free, label}
 let TAB = 'today';
 let W = null;                // daily wizard {frame, prev, reviewSkipped, freeSkipped}
+let DAYDONE = null;          // 刚刚完成的那一个（完成总结页用）
 let QZ = null;               // quiz {week, list, idx, done, results}
 let LSN = null;              // key being listened
 let LSN_TEXT = '';           // partial transcript
@@ -550,18 +558,25 @@ function renderToday(){
   const rec = state.days[t];
   const cur = currentFrame();
 
-  if (rec && rec.done) return renderDone(rec);
-
   if (W && W.frame) return renderWizard();
+  if (DAYDONE) return renderDone(DAYDONE);
 
   if (!cur){
     $('#main').innerHTML = `<div class="card center"><div class="celebrate">🏆</div><p class="bigtitle">${FRAMES.length} 个框架全部“能换”</p><p class="muted">第一集达标了。接下来可以开始第二集，或者到「周测」保持手感。</p></div>`;
     return;
   }
+  const doneToday = daySessions(rec).filter(s => s.frameId);
   const prev = FRAMES.find(f => f.id === cur.id - 1);
   const st = frameState(cur.id);
-  let h = `<div class="card">
-    <div class="kicker">今天的框架 · 第 ${cur.id}/${FRAMES.length} 个 · 第 ${cur.week} 周${st!=='未学' ? ' · 再练一遍' : ''}</div>
+  let h = '';
+  if (doneToday.length){
+    h += `<div class="card" style="padding:14px 18px">
+      <div class="kicker">今天已完成 ${doneToday.length} 个 ✓</div>
+      <div class="muted" style="font-size:13px;line-height:1.9">${doneToday.map(s => `第 ${s.frameId} 个${s.state === '能换' ? ' ✅' : ''}`).join(' · ')}</div>
+    </div>`;
+  }
+  h += `<div class="card">
+    <div class="kicker">${doneToday.length ? '继续下一个' : '今天的框架'} · 第 ${cur.id}/${FRAMES.length} 个 · 第 ${cur.week} 周${st!=='未学' ? ' · 再练一遍' : ''}</div>
     <div class="frame-big">${esc(cur.frame)}</div>
     <div class="frame-zh">${esc(cur.zh)}</div>
     <div class="orig"><div class="en">${esc(cur.orig.en)}</div><div class="zh">${esc(cur.orig.zh)}</div></div>
@@ -577,7 +592,7 @@ function renderToday(){
       ③ 换词造 2 句 + 自己说 1 句<br>④ 收尾，记下今天的成绩
     </div>
     <div class="acts" style="margin-top:14px">
-      <button class="btn primary" style="flex:1" data-act="startday">开始今天的任务</button>
+      <button class="btn primary" style="flex:1" data-act="startday">${doneToday.length ? '继续学下一个（第 ' + cur.id + ' 个）' : '开始今天的任务'}</button>
     </div>
     ${prev ? `<div class="muted" style="font-size:12.5px;margin-top:8px">昨天：<span class="frame" style="font-weight:600">${esc(prev.frame)}</span></div>` : ''}
   </div>`;
@@ -587,6 +602,7 @@ function renderToday(){
 function startDay(){
   const cur = currentFrame();
   if (!cur) return;
+  DAYDONE = null;
   const prev = FRAMES.find(f => f.id === cur.id - 1);
   W = {frame: cur, prev: prev || null, reviewSkipped: !prev, freeSkipped: false};
   S.R = {}; ITEMOPTS = {}; LSN = null; LSN_TEXT = '';
@@ -654,7 +670,7 @@ function renderWizard(){
   h += `<div class="scoreline"><span>③ 换词 1</span>${scoreMini(S.R.tg0)}</div>`;
   h += `<div class="scoreline"><span>③ 换词 2</span>${scoreMini(S.R.tg1)}</div>`;
   h += `<div class="scoreline"><span>③ 自己的话</span>${S.R.fr ? '<span class="oktxt">✓</span>' : '<span class="muted">—</span>'}</div>`;
-  h += `<div class="acts" style="margin-top:12px"><button class="btn primary" style="flex:1" data-act="finish" ${fLocked?'disabled':''}>完成今天 ✓</button></div>`;
+  h += `<div class="acts" style="margin-top:12px"><button class="btn primary" style="flex:1" data-act="finish" ${fLocked?'disabled':''}>完成这个 ✓</button></div>`;
   if (fLocked) h += `<div class="lockhint">还要完成：${[!g.rc?'②回忆原句':'', !g.tg?'③两句换词':'', !g.fr?'③自己的话':''].filter(Boolean).join('、')}</div>`;
   h += `</div>`;
   $('#main').innerHTML = h;
@@ -676,56 +692,67 @@ function finishDay(){
     const o = ITEMOPTS[k], r = S.R[k] || {};
     return {key:k, zh:o.zh, target:o.target, text:r.text||'', score:r.score||0, passed:!!r.passed, revealed:!!r.revealed};
   });
-  state.days[t] = {frameId: f.id, done:true, at: Date.now(), state: frameState(f.id), items, free:(S.R.fr && S.R.fr.text) || ''};
+  const sess = {frameId: f.id, at: Date.now(), state: frameState(f.id), items, free:(S.R.fr && S.R.fr.text) || ''};
+  const day = state.days[t] || {done:true};
+  day.sessions = daySessions(day).concat([sess]);
+  day.done = true; day.at = sess.at; day.frameId = f.id; day.state = sess.state; day.items = items; day.free = sess.free;
+  state.days[t] = day;
   saveState();
   W = null; S.R = {}; ITEMOPTS = {}; LSN = null;
+  DAYDONE = sess;
   render();
 }
-function renderDone(rec){
-  const f = FRAMES.find(x => x.id === rec.frameId);
+function renderDone(sess){
+  const f = FRAMES.find(x => x.id === sess.frameId);
   const next = FRAMES.find(x => frameState(x.id) !== '能换');
-  const st = rec.state || frameState(rec.frameId);
+  const st = sess.state || frameState(sess.frameId);
   const allPass = st === '能换';
+  const dayList = daySessions(state.days[todayStr()]);
   let h = `<div class="card">
     <div class="celebrate">${allPass ? '🎉' : '👏'}</div>
-    <p class="bigtitle">今天的任务完成了</p>
-    <p class="center muted" style="margin:0 0 10px;font-size:14px">${esc(f.frame)}　<span class="chip ${allPass?'s2':'s1'}">${allPass ? '能换 ✓' : '学完 · 明天再练一遍'}</span></p>`;
+    <p class="bigtitle">第 ${f.id} 个完成了</p>
+    <p class="center muted" style="margin:0 0 10px;font-size:14px">${esc(f.frame)}　<span class="chip ${allPass?'s2':'s1'}">${allPass ? '能换 ✓' : '学完 · 再练一遍'}</span></p>`;
   h += `<div class="ttsrow" style="justify-content:center">
       <button class="tts" data-act="clip" data-fid="${f.id}" data-rate="1">🔁 再听原声</button>
       <button class="tts" data-act="clip" data-fid="${f.id}" data-rate="0.75">🐢 原声慢速</button>
     </div></div>`;
-  h += `<div class="card"><h2>今天的记录</h2>`;
-  (rec.items || []).forEach(it => {
+  h += `<div class="card"><h2>这一次的记录</h2>`;
+  (sess.items || []).forEach(it => {
     const lbl = it.key === 'rc' ? '回忆原句' : '换词造句';
     const mark = it.passed ? `<span class="oktxt">✅ ${pct(it.score)}%</span>` : (it.revealed && !it.text ? '<span class="muted">看过答案</span>' : `<span class="${it.score>=0.55?'nearTxt':'badTxt'}">${pct(it.score)}%</span>`);
     h += `<div class="scoreline"><span>${lbl}<div class="muted" style="font-size:12px">${esc(it.zh)}</div></span>${mark}</div>`;
     if (it.text) h += `<div class="fb-said" style="margin:-4px 0 6px">你说：<b>${esc(it.text)}</b></div>`;
   });
-  if (rec.free) h += `<div class="scoreline"><span>自己的话</span></div><div class="fb-said" style="margin-top:-4px">“${esc(rec.free)}”</div>`;
+  if (sess.free) h += `<div class="scoreline"><span>自己的话</span></div><div class="fb-said" style="margin-top:-4px">“${esc(sess.free)}”</div>`;
   h += `</div>`;
-  if (next && next.id !== rec.frameId){
-    h += `<div class="card"><h2>明天预告</h2>
-      <div class="muted" style="font-size:13px">先回说今天这 3 句，再学：</div>
+  if (dayList.length > 1){
+    h += `<div class="card"><h2>今天一共完成了 ${dayList.length} 个</h2>`;
+    dayList.forEach(s => {
+      const ff = FRAMES.find(x => x.id === s.frameId);
+      h += `<div class="scoreline"><span>第 ${s.frameId} 个 · <span class="muted" style="font-size:12px">${esc(ff ? ff.frame : '')}</span></span>${s.state === '能换' ? '<span class="oktxt">能换 ✓</span>' : '<span class="nearTxt">学完</span>'}</div>`;
+    });
+    h += `</div>`;
+  }
+  if (next){
+    h += `<div class="card"><h2>下一个</h2>
       <div class="frame-big" style="font-size:19px;margin-top:4px">${esc(next.frame)}</div>
       <div class="frame-zh">${esc(next.zh)}</div>
       <div class="ttsrow"><button class="tts" data-act="clip" data-fid="${next.id}" data-rate="1">🔊 先听一下原声</button></div>
     </div>`;
-  } else if (next && next.id === rec.frameId){
-    h += `<div class="card"><div class="muted" style="font-size:13.5px">明天把同一个框架再练一遍（还差一点就“能换”了）。</div></div>`;
   }
-  h += `<div class="card center"><div class="muted" style="font-size:13px;margin-bottom:8px">想多练一个？到「框架」页挑一个。</div>
-    <div class="acts" style="justify-content:center">
-      <button class="btn ghost" data-act="goto" data-tab="frames">去框架页</button>
-      <button class="btn ghost" data-act="goto" data-tab="quiz">去周测</button>
-    </div>
-    <div style="margin-top:10px"><button class="btn ghost small" data-act="redo">今天再来一遍</button></div>
-  </div>`;
+  h += `<div class="card center"><div class="acts" style="justify-content:center">`;
+  if (next){
+    h += `<button class="btn primary" data-act="nextframe">${next.id === sess.frameId ? '再练一遍（第 ' + next.id + ' 个）' : '再学下一个 →（第 ' + next.id + ' 个）'}</button>`;
+  }
+  h += `<button class="btn ghost" data-act="stoptoday">今天先到这</button>`;
+  h += `<button class="btn ghost" data-act="goto" data-tab="frames">去框架页</button>`;
+  h += `</div></div>`;
   $('#main').innerHTML = h;
 }
 
 /* ---------- TAB: frames ---------- */
 function renderFrames(){
-  let h = `<div class="banner">${FRAMES.length} 个框架 · 每天 1 个 · ${WEEKS} 周把第一集练成“能拆能换”。点任意一个可以听原句或单独练。</div>`;
+  let h = `<div class="banner">${FRAMES.length} 个框架 · 想学几个学几个，每天不限量 · 点任意一个可以听原句或单独练。</div>`;
   WEEK_LIST.forEach(w => {
     h += `<div class="week-h">第 ${w} 周 · ${FRAMES.filter(f=>f.week===w).length} 个框架</div>`;
     FRAMES.filter(f => f.week === w).forEach(f => {
@@ -968,7 +995,7 @@ function rerenderKeepScroll(){
   window.scrollTo(0, y);
   if (m != null){ const s = $('#modal .sheet'); if (s) s.scrollTop = m; }
 }
-function switchTab(t){ TAB = t; LSN = null; LSN_TEXT = ''; closeModal(); render(); window.scrollTo(0, 0); }
+function switchTab(t){ TAB = t; LSN = null; LSN_TEXT = ''; DAYDONE = null; closeModal(); render(); window.scrollTo(0, 0); }
 
 function closeModal(){ $('#modal').hidden = true; $('#modal').innerHTML = ''; }
 
@@ -1049,6 +1076,8 @@ document.addEventListener('click', (ev) => {
     case 'skipreview': if (W){ W.reviewSkipped = true; rerenderKeepScroll(); } break;
     case 'skipfree': if (W){ W.freeSkipped = true; rerenderKeepScroll(); } break;
     case 'finish': finishDay(); break;
+    case 'nextframe': DAYDONE = null; startDay(); break;
+    case 'stoptoday': DAYDONE = null; render(); break;
     case 'redo': if (state.days[todayStr()]){ delete state.days[todayStr()]; const f = currentFrame(); if (f && state.frames[f.id] && state.frames[f.id].state === '学完') delete state.frames[f.id]; saveState(); W = null; render(); } break;
     case 'goto': switchTab(t.dataset.tab); break;
     case 'frame': openFrame(parseInt(t.dataset.fid, 10)); break;
