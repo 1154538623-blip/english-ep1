@@ -1051,7 +1051,7 @@ function rerenderKeepScroll(){
   window.scrollTo(0, y);
   if (m != null){ const s = $('#modal .sheet'); if (s) s.scrollTop = m; }
 }
-function switchTab(t){ if (TAB === 'sent') stopSentPlay(); TAB = t; LSN = null; LSN_TEXT = ''; DAYDONE = null; closeModal(); render(); window.scrollTo(0, 0); }
+function switchTab(t){ if (TAB === 'sent') stopSentPlay(); try { if (SENTAUD){ SENTAUD.pause(); SENTAUD = null; } } catch(e){} TAB = t; LSN = null; LSN_TEXT = ''; DAYDONE = null; closeModal(); render(); window.scrollTo(0, 0); }
 
 function closeModal(){ $('#modal').hidden = true; $('#modal').innerHTML = ''; }
 
@@ -1512,7 +1512,7 @@ function renderWordReview(){
   const s = sentByI(it.i);
   const st = wordStatus(it.w);
   let h = `<div class="card">
-    <div class="kicker">单词复习 ${WREV.idx + 1}/${WREV.list.length} · ${it.t === 'n' ? '小众词' : '常用词'} · ${esc(it.c || '')}</div>
+    <div class="kicker">单词复习 ${WREV.idx + 1}/${WREV.list.length} · ${it.t === 'n' ? '小众词' : '常用词'} · ${esc(it.c || '')} <button class="tts" style="float:right" data-act="wreview_done">退出复习</button></div>
     <div class="wbig" style="font-size:34px;margin-top:6px">${esc(it.w)}</div>
     <div class="wipa">${esc(it.p)}</div>
     <div class="ttsrow">
