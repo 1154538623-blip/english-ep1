@@ -179,6 +179,9 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:1
 .splaybar{font-size:13px;color:var(--accent);margin-top:8px;min-height:18px}
 .tts.on,.btn.ghost.on{background:var(--soft);color:var(--accent);border-color:var(--accent)}
 .wlist{max-height:none}
+.step-en{font-size:26px;line-height:1.45;font-weight:650;margin:10px 0 2px}
+.step-zh{font-size:15px;color:var(--muted)}
+@media (max-width:899px){ .step-en{font-size:21px} }
 .sgoto{display:inline-flex;gap:4px;align-items:center}
 .sgoto input{width:70px;padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:13px}
 @media (max-width:899px){ .wrow .wp{display:none} .wrow .ww{min-width:90px} }
@@ -422,15 +425,22 @@ function listenOnce(onPartial){
     if (!SR) { reject(new Error('no-sr')); return; }
     let r;
     try { r = new SR(); } catch(e){ reject(e); return; }
-    r.lang = 'en-US'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+    // 电脑浏览器（Chrome/Edge）：用 continuous 会话 + 自己按「安静多久」判断结束。
+    // 这样说话慢、中间有停顿也不会被系统提前掐断；说完安静 2.6 秒自动结束，或点一下按钮马上结束。
+    // iOS 的 continuous 有兼容问题，保持单次会话。
+    const CONT = !IS_IOS;
+    r.lang = 'en-US'; r.interimResults = true; r.continuous = CONT; r.maxAlternatives = 1;
     let finalText = '';
     let gotSpeech = false;
     let finished = false;
     let watchdog = null;
+    let silTimer = null;
+    const stopNow = () => { try { r.stop(); } catch(e){} };
     const finish = (fn, arg) => {
       if (finished) return;
       finished = true;
       if (watchdog) clearTimeout(watchdog);
+      if (silTimer) clearTimeout(silTimer);
       if (ACTIVE_REC === r) ACTIVE_REC = null;
       fn(arg);
     };
@@ -443,6 +453,10 @@ function listenOnce(onPartial){
         if (e.results[i].isFinal) finalText += t + ' '; else interim += t;
       }
       if (onPartial) onPartial((finalText || interim).trim());
+      if (CONT){
+        if (silTimer) clearTimeout(silTimer);
+        if ((finalText || interim).trim()) silTimer = setTimeout(stopNow, 2600);
+      }
     };
     r.onerror = (e) => {
       const code = (e && e.error) || 'error';
@@ -452,14 +466,23 @@ function listenOnce(onPartial){
     r.onend = () => finish(resolve, finalText.trim());
     ACTIVE_REC = r;
     try { r.start(); } catch(e){ ACTIVE_REC = null; reject(e); return; }
-    // 看门狗：8 秒内既没听到说话也没结果 → 这次会话「聋了」（iOS 上常见）
-    watchdog = setTimeout(() => {
-      if (finished) return;
-      if (!gotSpeech && !finalText){
-        try { r.stop(); } catch(e){}
-        setTimeout(() => { if (!finished){ try { r.abort(); } catch(e){} finish(reject, new Error('silent')); } }, 900);
-      }
-    }, 8000);
+    if (CONT){
+      // 10 秒内一个字都没听到 → 收摊（返回空文本，由调用方提示重说）
+      watchdog = setTimeout(() => {
+        if (finished || gotSpeech) return;
+        stopNow();
+        setTimeout(() => { if (!finished) finish(resolve, finalText.trim()); }, 700);
+      }, 10000);
+    } else {
+      // iOS 看门狗：8 秒内既没听到说话也没结果 → 这次会话「聋了」
+      watchdog = setTimeout(() => {
+        if (finished) return;
+        if (!gotSpeech && !finalText){
+          try { r.stop(); } catch(e){}
+          setTimeout(() => { if (!finished){ try { r.abort(); } catch(e){} finish(reject, new Error('silent')); } }, 900);
+        }
+      }, 8000);
+    }
   });
 }
 const SR_ERR = {
@@ -533,7 +556,7 @@ function itemCardHTML(key, storeName, o, locked){
   h += `<div class="acts">`;
   if (SR){
     const rec = (LSN === key);
-    h += `<button class="mic-btn ${rec?'rec':''}" data-act="mic" data-key="${key}" ${locked?'disabled':''}>${rec ? '⏺ 聆听中…点此停止' : (r ? '🎤 再说一次' : '🎤 说英文')}</button>`;
+    h += `<button class="mic-btn ${rec?'rec':''}" data-act="mic" data-key="${key}" ${locked?'disabled':''}>${rec ? '⏺ 正在听…（说完点这里）' : (r ? '🎤 再说一次' : '🎤 说英文')}</button>`;
   }
   if (!o.free && o.target){
     h += `<button class="tts" data-say="${esc(o.target)}" data-lang="en-US" data-rate="0.95" ${locked?'disabled':''}>🔊 听</button>`;
@@ -1135,6 +1158,20 @@ document.addEventListener('click', (ev) => {
     case 'nextframe': DAYDONE = null; startDay(); break;
     case 'stoptoday': DAYDONE = null; render(); break;
     case 'stog': { const si = parseInt(t.dataset.si, 10); SOPEN = (SOPEN === si) ? null : si; rerenderKeepScroll(); break; }
+    case 'sstep': if (STEP) { STEP = null; render(); } else { openStep(SOPEN || null); } break;
+    case 'sstep_next': {
+      if (!STEP) break;
+      stepMark(STEP.i);
+      if (STEP.i >= SENTS.length){ STEP = null; render(); window.scrollTo(0, 0); }
+      else { STEP.i++; render(); window.scrollTo(0, 0); playSent(STEP.i, sentRate()); }
+      break;
+    }
+    case 'sstep_prev': {
+      if (!STEP || STEP.i <= 1) break;
+      STEP.i--; render(); window.scrollTo(0, 0); playSent(STEP.i, sentRate());
+      break;
+    }
+    case 'sstep_exit': STEP = null; render(); window.scrollTo(0, 0); break;
     case 'sentplay': {
       if (SP && SP.playing){ stopSentPlay(); render(); }
       else { sentPlay(SOPEN || 1); render(); }
@@ -1226,6 +1263,7 @@ const WORDS = window.WORDS || [];
 const WORDMAP = {};
 WORDS.forEach(w => { WORDMAP[w.w.toLowerCase()] = w; });
 let SOPEN = null;        // 展开的句子号
+let STEP = null;         // 逐句跟读 {i}
 let SP = null;           // 连播状态 {i, playing, audio, timer, gap, rate}
 let SENTAUD = null;      // 单句播放器
 let SLSN = null;         // 正在跟说的句子
@@ -1364,6 +1402,7 @@ function toggleRec(key){
 
 /* ---------- 句子库页面 ---------- */
 function renderSent(){
+  if (STEP) return renderStep();
   const nshadow = Object.keys(state.sent || {}).length;
   const g = sentGapMs(), r = sentRate();
   const mEn = !!(state.settings && state.settings.smasken);
@@ -1371,9 +1410,10 @@ function renderSent(){
   const playing = !!(SP && SP.playing);
   let h = `<div class="card">
     <div class="kicker">整集台词 · ${SENTS.length} 句 · 听 → 读 → 跟说</div>
-    <div class="muted" style="font-size:13px;line-height:1.8">已跟说 ${nshadow}/${SENTS.length} 句。点任意单词看释义；点句子展开「原声 / 慢速 / 跟说 / 录音」；「连播跟读」一句一句放，放完留出时间给你跟着说（从展开的那句开始）。</div>
+    <div class="muted" style="font-size:13px;line-height:1.8">已跟读 ${nshadow}/${SENTS.length} 句。推荐用「逐句跟读」：一次只来一句，放原声 → 你说 → 自动评分 → 下一句，跟读过的会自动记上。点任意单词看释义；点句子展开「原声 / 慢速 / 跟说 / 录音」。</div>
     <div class="sentctl">
-      <button class="btn ${playing ? 'ghost' : 'primary'} small" data-act="sentplay">${playing ? '⏹ 停止连播' : '▶ 连播跟读（从第 ' + (SOPEN || 1) + ' 句）'}</button>
+      <button class="btn primary small" data-act="sstep">▶ 逐句跟读（从第 ${(SOPEN || (SENTS.find(x => !sentShadowed(x.i)) || SENTS[0]).i)} 句）</button>
+      <button class="btn ${playing ? 'ghost' : 'ghost'} small" data-act="sentplay">${playing ? '⏹ 停止自动连播' : '▶ 自动连播（不停顿、不等你）'}</button>
       <span class="seg">${[[0, '不停'], [2000, '停2秒'], [3000, '停3秒'], [5000, '停5秒']].map(a => `<button class="${g === a[0] ? 'on' : ''}" data-act="sgap" data-v="${a[0]}">${a[1]}</button>`).join('')}</span>
       <span class="seg">${[[1, '1×'], [0.75, '0.75×']].map(a => `<button class="${r === a[0] ? 'on' : ''}" data-act="srate" data-v="${a[0]}">${a[1]}</button>`).join('')}</span>
       <button class="tts ${mEn ? 'on' : ''}" data-act="smasken">${mEn ? '👁 英文已遮住' : '🙈 遮住英文'}</button>
@@ -1401,7 +1441,7 @@ function renderSent(){
         <div class="sacts">
           <button class="tts" data-act="splay" data-si="${s.i}" data-rate="1">🎬 原声</button>
           <button class="tts" data-act="splay" data-si="${s.i}" data-rate="0.75">🐢 慢速</button>
-          ${SR ? `<button class="mic-btn ${SLSN === s.i ? 'rec' : ''}" data-act="sshadow" data-si="${s.i}">${SLSN === s.i ? '⏺ 正在听…' : '🎤 跟说'}</button>` : ''}
+          ${SR ? `<button class="mic-btn ${SLSN === s.i ? 'rec' : ''}" data-act="sshadow" data-si="${s.i}">${SLSN === s.i ? '⏺ 正在听…（说完点这里）' : '🎤 跟说'}</button>` : ''}
           <button class="tts" data-act="srec" data-key="s${s.i}">${REC && REC.key === 's' + s.i ? '⏹ 停止录音' : '🎙 录下自己'}</button>
           <button class="tts" data-act="sshown" data-si="${s.i}">${sentShadowed(s.i) ? '✓ 已跟说（点取消）' : '✓ 标记已跟说'}</button>
         </div>
@@ -1415,6 +1455,54 @@ function renderSent(){
     h += `</div>`;
   });
   h += `</div>`;
+  $('#main').innerHTML = h;
+}
+
+/* ---------- 逐句跟读模式（一次一句） ---------- */
+function openStep(i){
+  const n = SENTS.length;
+  if (!i){
+    let first = 1;
+    for (const s of SENTS){ if (!sentShadowed(s.i)){ first = s.i; break; } }
+    i = first;
+  }
+  i = Math.max(1, Math.min(n, i));
+  STEP = {i};
+  render(); window.scrollTo(0, 0);
+  playSent(i, sentRate());
+}
+function stepMark(i){
+  state.sent = state.sent || {};
+  if (!state.sent[i]){ state.sent[i] = Date.now(); saveState(); }
+}
+function renderStep(){
+  const s = sentByI(STEP.i);
+  if (!s){ STEP = null; return renderSent(); }
+  const nshadow = Object.keys(state.sent || {}).length;
+  const rr = SRES[s.i];
+  const done = sentShadowed(s.i);
+  let h = `<div class="card">
+    <div class="kicker">逐句跟读 · 第 ${STEP.i} / ${SENTS.length} 句 · 已跟读 ${nshadow} 句 <button class="tts" style="float:right" data-act="sstep_exit">退出跟读</button></div>
+    <div class="step-en">${sentTextHTML(s)}</div>
+    <div class="step-zh">${esc(s.z)}</div>
+    <div class="ttsrow" style="margin-top:10px">
+      <button class="tts" data-act="splay" data-si="${s.i}" data-rate="1">🎬 原声</button>
+      <button class="tts" data-act="splay" data-si="${s.i}" data-rate="0.75">🐢 慢速</button>
+      ${SR ? `<button class="mic-btn ${SLSN === s.i ? 'rec' : ''}" data-act="sshadow" data-si="${s.i}">${SLSN === s.i ? '⏺ 正在听…（说完点这里）' : '🎤 我说（说完自动评分）'}</button>` : ''}
+      <button class="tts" data-act="srec" data-key="s${s.i}">${REC && REC.key === 's' + s.i ? '⏹ 停止录音' : '🎙 录下自己'}</button>
+    </div>
+    ${RECS['s' + s.i] ? `<div style="margin-top:8px"><audio controls src="${RECS['s' + s.i]}"></audio></div>` : ''}
+    ${rr && rr.err ? `<div class="fb bad">${esc(rr.err)}</div>` : ''}
+    ${rr && !rr.err ? `<div class="fb ${rr.passed ? 'ok' : (rr.score >= 0.55 ? 'near' : 'bad')}">${rr.passed ? '✅ 像了 · ' + pct(rr.score) + '%' : '🔁 再试一次 · ' + pct(rr.score) + '%'}</div>
+      ${rr.said ? `<div class="fb-said">识别到：<b>${esc(rr.said)}</b></div>` : ''}
+      ${rr.missing && rr.missing.length ? `<div class="fb-tgt">漏了：<b>${esc(rr.missing.join(' '))}</b></div>` : ''}` : ''}
+    ${done ? `<div class="fb ok">✓ 这一句已跟读</div>` : ''}
+    <div class="acts" style="margin-top:12px">
+      <button class="btn ghost" data-act="sstep_prev" ${STEP.i <= 1 ? 'disabled' : ''}>← 上一句</button>
+      <button class="btn primary" style="flex:1" data-act="sstep_next">${done ? '下一句 →' : '说完了，下一句 →'}</button>
+    </div>
+    <div class="muted" style="font-size:12px;margin-top:8px">一次只来一句。放原声 → 点「🎤 我说」跟着说，慢一点没关系：说完安静 2~3 秒会自动结束评分，也可以再点一下按钮马上结束。没识别通过也能点「下一句」继续。</div>
+  </div>`;
   $('#main').innerHTML = h;
 }
 
