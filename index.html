@@ -495,6 +495,214 @@ const SR_ERR = {
   'aborted':'已停止。'
 };
 
+/* ---------- v11 本地识别引擎（MediaRecorder + whisper，双状态机） ---------- */
+const APP_VERSION = '11';
+const IS_LOCAL_ORIGIN = (location.hostname === 'localhost' || location.hostname === '127.0.0.1');
+let LOCAL_ASR = IS_LOCAL_ORIGIN;          // 本机入口默认走本地 whisper
+let ASR_API = IS_LOCAL_ORIGIN ? 'api/transcribe' : 'http://127.0.0.1:8817/api/transcribe';
+let ASR_HEALTH = IS_LOCAL_ORIGIN ? 'api/health' : 'http://127.0.0.1:8817/api/health';
+let ASR_BACKEND = '';
+let VC = null;                            // 当前语音会话
+
+function pickMime(){
+  if (!window.MediaRecorder || !MediaRecorder.isTypeSupported) return '';
+  for (const m of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']){
+    try { if (MediaRecorder.isTypeSupported(m)) return m; } catch(e){}
+  }
+  return '';
+}
+function voiceUiSet(s, st){
+  if (!s) return;
+  if (s.kind === 'item'){ LSN = st === 'idle' ? null : s.key; LSN_TEXT = st === 'uploading' ? '正在识别…' : ''; }
+  else { SLSN = st === 'idle' ? null : s.keyInt; }
+  rerenderKeepScroll();
+}
+function voiceMicLabel(kind, id, defLabel){
+  if (VC && VC.kind === kind && String(VC.key) === String(id)){
+    if (VC.st === 'starting') return '⏳ 启动麦克风…';
+    if (VC.st === 'recording') return '⏺ 正在听…（说完点这里）';
+    if (VC.st === 'uploading') return '⏳ 识别中…';
+  }
+  return defLabel;
+}
+function voiceToggle(kind, key, meta){
+  const same = VC && VC.kind === kind && String(VC.key) === String(key);
+  if (same && VC.st === 'recording'){ voiceStop(VC); return; }
+  if (same && VC.st === 'starting'){ voiceCancel(VC); return; }
+  if (same && VC.st === 'uploading') return;      // 识别中：等结果，避免误触
+  if (VC && VC.st === 'recording') voiceStop(VC);
+  else if (VC && VC.st === 'starting') voiceCancel(VC);
+  startVoice(kind, key, meta || {});
+}
+function voiceCancel(s){
+  if (!s) return;
+  s.st = 'cancelled';
+  clearTimeout(s.timer); clearTimeout(s.tick);
+  try { if (s.mr && s.mr.state !== 'inactive'){ s.mr.onstop = null; s.mr.stop(); } } catch(e){}
+  try { if (s.stream) s.stream.getTracks().forEach(t => t.stop()); } catch(e){}
+  try { if (s.ctx && s.ctx.close) s.ctx.close(); } catch(e){}
+  if (VC === s){ VC = null; voiceUiSet(s, 'idle'); }
+}
+async function startVoice(kind, key, meta){
+  const s = {kind, key: String(key), keyInt: parseInt(key, 10), meta, st: 'starting', mr: null, stream: null,
+             chunks: [], t0: 0, stopAt: 0, ctx: null, timer: null, tick: null, done: false};
+  VC = s;
+  voiceUiSet(s, 'starting');
+  // 录音时先把正在播的原声/朗读停掉，避免录进去
+  try { if (SENTAUD) SENTAUD.pause(); } catch(e){}
+  try { if (CLIP) CLIP.pause(); } catch(e){}
+  try { stopSentPlay(); } catch(e){}
+  try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch(e){}
+  try {
+    if (!navigator.mediaDevices || !window.MediaRecorder) throw new Error('no-mic');
+    const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+    if (VC !== s || s.st !== 'starting'){ try { stream.getTracks().forEach(t => t.stop()); } catch(e){} return; }
+    const mime = pickMime();
+    const mr = new MediaRecorder(stream, mime ? {mimeType: mime, audioBitsPerSecond: 128000} : undefined);
+    s.stream = stream; s.mr = mr; s.chunks = [];
+    mr.ondataavailable = ev => { if (ev.data && ev.data.size) s.chunks.push(ev.data); };
+    mr.onerror = () => { finishVoice(s, null, 'rec'); };
+    mr.onstop = () => {
+      const blob = s.st === 'cancelled' ? null : new Blob(s.chunks, {type: mr.mimeType || 'audio/webm'});
+      finishVoice(s, blob, null);
+    };
+    mr.start(100);
+    s.t0 = performance.now();
+    s.st = 'recording';
+    if (VC === s) voiceUiSet(s, 'recording');
+    // 自动结束监听：说过后安静 2.4s / 一直没说话 8s / 最长 15s
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC){
+        const ac = new AC(); s.ctx = ac;
+        const src = ac.createMediaStreamSource(stream);
+        const an = ac.createAnalyser(); an.fftSize = 1024; src.connect(an);
+        const buf = new Float32Array(an.fftSize);
+        let spoke = false, lastSpeech = 0;
+        const t0 = performance.now();
+        const tick = () => {
+          if (s.st !== 'recording') return;
+          let rms = 0;
+          try {
+            an.getFloatTimeDomainData(buf);
+            let sum = 0;
+            for (let k = 0; k < buf.length; k++) sum += buf[k] * buf[k];
+            rms = Math.sqrt(sum / buf.length);
+          } catch(e){}
+          const now = performance.now();
+          if (rms > 0.015){ spoke = true; lastSpeech = now; }
+          if (spoke && now - lastSpeech > 2400){ voiceStop(s); return; }
+          if (!spoke && now - t0 > 8000){ voiceStop(s); return; }
+          if (now - t0 > 15000){ voiceStop(s); return; }
+          s.tick = setTimeout(tick, 70);
+        };
+        s.tick = setTimeout(tick, 200);
+      } else {
+        s.timer = setTimeout(() => { if (s.st === 'recording') voiceStop(s); }, 15000);
+      }
+    } catch(e){}
+  } catch(e){
+    if (VC === s){ VC = null; voiceUiSet(s, 'idle'); }
+    const code = (e && e.name) || '';
+    const msg = (code === 'NotAllowedError' || code === 'SecurityError') ? '没有麦克风权限。请允许本页使用麦克风后再试。'
+      : (code === 'NotFoundError' || code === 'DevicesNotFoundError') ? '找不到麦克风。'
+      : ('打不开麦克风：' + ((e && e.message) || e));
+    deliverVoice(s, '', msg);
+  }
+}
+function voiceStop(s){
+  if (!s || s.st !== 'recording') return;
+  s.st = 'uploading';                 // 状态机立刻切换，不等浏览器回调
+  s.stopAt = performance.now();
+  clearTimeout(s.timer); clearTimeout(s.tick);
+  try { if (s.ctx && s.ctx.close) s.ctx.close(); s.ctx = null; } catch(e){}
+  try {
+    if (s.mr && s.mr.state !== 'inactive') s.mr.stop();
+    else finishVoice(s, new Blob(s.chunks, {type: (s.mr && s.mr.mimeType) || 'audio/webm'}), null);
+  } catch(e){
+    finishVoice(s, new Blob(s.chunks, {type: 'audio/webm'}), null);
+  }
+  // 兜底：onstop 迟迟不来时 300ms 后强制释放麦克风；1.5s 仍无结果就报超时
+  setTimeout(() => { try { if (s.stream) s.stream.getTracks().forEach(t => t.stop()); } catch(e){} }, 300);
+  if (VC === s) voiceUiSet(s, 'uploading');
+  setTimeout(() => { if (!s.done && VC === s){ finishVoice(s, new Blob(s.chunks, {type: 'audio/webm'}), 'timeout'); } }, 1500);
+}
+async function finishVoice(s, blob, errCode){
+  if (!s || s.done) return;
+  s.done = true;
+  try { if (s.stream) s.stream.getTracks().forEach(t => t.stop()); } catch(e){}
+  try { if (s.ctx && s.ctx.close) s.ctx.close(); } catch(e){}
+  const tStop = s.stopAt || performance.now();
+  if (errCode === 'timeout' && blob && blob.size){
+    // MediaRecorder 一直没回调 onstop：仍把已录到的数据送识别
+  } else if (errCode || !blob || !blob.size){
+    deliverVoice(s, '', errCode === 'rec' ? '录音失败，再试一次。' : '没听清，再试一次。');
+    return;
+  }
+  if (blob.size < 500){ deliverVoice(s, '', '没听清，再试一次。'); return; }
+  try {
+    const ctl = new AbortController();
+    const to = setTimeout(() => ctl.abort(), 20000);
+    const r = await fetch(ASR_API, {method: 'POST', headers: {'Content-Type': blob.type || 'audio/webm'}, body: blob, signal: ctl.signal, cache: 'no-store'});
+    clearTimeout(to);
+    const j = await r.json();
+    if (!j || !j.ok) throw new Error((j && j.err) || 'asr-fail');
+    const total = Math.round(performance.now() - tStop);
+    s.asrMs = j.ms; s.totalMs = total; s.backend = j.backend;
+    try { console.log('[ASR] stop→text ' + total + 'ms (server ' + j.ms + 'ms, ' + j.backend + ') "' + (j.text || '') + '"'); } catch(e){}
+    deliverVoice(s, String(j.text || '').trim(), null);
+  } catch(e){
+    const msg = (e && (e.name === 'AbortError' || e.message === 'Failed to fetch')) ? '识别服务没响应（localhost:8817 没开？）。先点「打字」也行。' : ('识别出错：' + ((e && e.message) || e));
+    deliverVoice(s, '', msg);
+  }
+}
+function deliverVoice(s, text, err){
+  if (!s || s.delivered) return;
+  s.delivered = true;
+  if (VC === s){ VC = null; voiceUiSet(s, 'idle'); }
+  if (s.kind === 'item'){
+    const storeName = s.meta && s.meta.store;
+    if (!storeName) return;
+    const o = ITEMOPTS[s.key] || {};
+    if (err){ S[storeName][s.key] = {err, text: '', score: 0, passed: false, revealed: false, free: !!o.free, ref: o.target || ''}; rerenderKeepScroll(); return; }
+    if (!text){ S[storeName][s.key] = {err: '没听清，再试一次。', text: '', score: 0, passed: false, revealed: false, free: !!o.free, ref: o.target || ''}; rerenderKeepScroll(); return; }
+    applyAnswer(s.key, storeName, text);
+  } else {
+    const i = s.keyInt;
+    const sent = sentByI(i);
+    if (err){ SRES[i] = {err}; rerenderKeepScroll(); return; }
+    if (!sent){ return; }
+    if (!text){ SRES[i] = {err: '没听清，再试一次。'}; rerenderKeepScroll(); return; }
+    const g = gradeItem({target: sent.t, alts: []}, text);
+    g.said = text;
+    SRES[i] = g;
+    if (g.passed){
+      state.sent = state.sent || {};
+      if (!state.sent[i]){ state.sent[i] = Date.now(); saveState(); }
+    }
+    rerenderKeepScroll();
+  }
+}
+function voiceAbortAll(){ if (VC && (VC.st === 'recording' || VC.st === 'starting')) voiceCancel(VC); }
+async function probeAsr(){
+  try {
+    const r = await fetch(ASR_HEALTH, {cache: 'no-store'});
+    const j = await r.json();
+    if (j && j.ok && j.asr){
+      ASR_BACKEND = j.asr.backend || '';
+      if (!LOCAL_ASR){
+        LOCAL_ASR = true;
+        ASR_API = 'http://127.0.0.1:8817/api/transcribe';
+        ASR_HEALTH = 'http://127.0.0.1:8817/api/health';
+        rerenderKeepScroll();
+      }
+      try { console.log('[ASR] local whisper ' + (j.asr.model || 'base.en') + ' on ' + ASR_BACKEND + ' · app v' + (j.version || '?')); } catch(e){}
+    }
+  } catch(e){
+    if (IS_LOCAL_ORIGIN){ LOCAL_ASR = false; }
+  }
+}
+
 /* ---------- state ---------- */
 const LS_KEY = 'ys_ep1_v2';
 function defaultState(){ return {v:1, savedAt:0, frames:{}, days:{}, quiz:[], settings:{}, words:{}, sent:{}}; }
@@ -554,9 +762,11 @@ function itemCardHTML(key, storeName, o, locked){
   h += `<div class="zh">${esc(o.zh)}</div>`;
   if (o.extra) h += `<div class="hintline">${esc(o.extra)}</div>`;
   h += `<div class="acts">`;
-  if (SR){
+  if (SR || LOCAL_ASR){
     const rec = (LSN === key);
-    h += `<button class="mic-btn ${rec?'rec':''}" data-act="mic" data-key="${key}" ${locked?'disabled':''}>${rec ? '⏺ 正在听…（说完点这里）' : (r ? '🎤 再说一次' : '🎤 说英文')}</button>`;
+    const recClass = (VC && VC.kind === 'item' && VC.key === String(key) && VC.st === 'recording');
+    const ico = r ? '🎤 再说一次' : '🎤 说英文';
+    h += `<button class="mic-btn ${recClass?'rec':''}" data-act="mic" data-key="${key}" ${locked?'disabled':''}>${rec ? voiceMicLabel('item', key, ico) : (r ? '🎤 再说一次' : '🎤 说英文')}</button>`;
   }
   if (!o.free && o.target){
     h += `<button class="tts" data-say="${esc(o.target)}" data-lang="en-US" data-rate="0.95" ${locked?'disabled':''}>🔊 听</button>`;
@@ -566,7 +776,7 @@ function itemCardHTML(key, storeName, o, locked){
   }
   h += `</div>`;
   h += `<div class="typebox"><input type="text" data-input="${key}" placeholder="${o.free?'或者打字：你自己的句子':'不会说？打字也行'}" autocomplete="off" autocapitalize="off" spellcheck="false" ${locked?'disabled':''}><button data-act="check" data-key="${key}" ${locked?'disabled':''}>检查</button></div>`;
-  if (LSN === key) h += `<div class="fb near">正在听… ${esc(LSN_TEXT)}</div>`;
+  if (LSN === key) h += `<div class="fb near">${(VC && VC.st === 'uploading') ? '⏳ 正在识别…' : '正在听…'} ${esc(LSN_TEXT)}</div>`;
   if (r && r.err) h += `<div class="fb bad">${esc(r.err)}</div>`;
   if (r && !r.err) h += fbHTML(r);
   h += `</div>`;
@@ -600,7 +810,7 @@ function renderHeader(){
   $('#ring').style.setProperty('--p', Math.round(can / FRAMES.length * 100) + '%');
   $('#ringtxt').textContent = can + '/' + FRAMES.length;
   const st = streak();
-  $('#hdrsub').textContent = `已学 ${learnt}/${FRAMES.length} · 能换 ${can} · 连续 ${st} 天`;
+  $('#hdrsub').textContent = `已学 ${learnt}/${FRAMES.length} · 能换 ${can} · 连续 ${st} 天 · v${APP_VERSION}`;
 }
 
 /* ---------- original audio clip ---------- */
@@ -1074,11 +1284,12 @@ function rerenderKeepScroll(){
   window.scrollTo(0, y);
   if (m != null){ const s = $('#modal .sheet'); if (s) s.scrollTop = m; }
 }
-function switchTab(t){ if (TAB === 'sent') stopSentPlay(); try { if (SENTAUD){ SENTAUD.pause(); SENTAUD = null; } } catch(e){} TAB = t; LSN = null; LSN_TEXT = ''; DAYDONE = null; closeModal(); render(); window.scrollTo(0, 0); }
+function switchTab(t){ voiceAbortAll(); if (TAB === 'sent') stopSentPlay(); try { if (SENTAUD){ SENTAUD.pause(); SENTAUD = null; } } catch(e){} TAB = t; LSN = null; LSN_TEXT = ''; DAYDONE = null; closeModal(); render(); window.scrollTo(0, 0); }
 
 function closeModal(){ $('#modal').hidden = true; $('#modal').innerHTML = ''; }
 
 async function doListen(key, storeName){
+  if (LOCAL_ASR){ voiceToggle('item', key, {store: storeName}); return; }
   if (!SR) return;
   const o = ITEMOPTS[key];
   if (!o) return;
@@ -1352,6 +1563,7 @@ function playSent(i, rate){
 
 /* ---------- 跟说（识别） ---------- */
 async function sentShadow(i){
+  if (LOCAL_ASR){ voiceToggle('sent', String(i)); return; }
   if (!SR){ alert('这个浏览器不支持语音识别，点「🎙 录下自己」录音对比吧'); return; }
   if (SLSN) return;
   SLSN = i; SRES[i] = null; rerenderKeepScroll();
@@ -1441,7 +1653,7 @@ function renderSent(){
         <div class="sacts">
           <button class="tts" data-act="splay" data-si="${s.i}" data-rate="1">🎬 原声</button>
           <button class="tts" data-act="splay" data-si="${s.i}" data-rate="0.75">🐢 慢速</button>
-          ${SR ? `<button class="mic-btn ${SLSN === s.i ? 'rec' : ''}" data-act="sshadow" data-si="${s.i}">${SLSN === s.i ? '⏺ 正在听…（说完点这里）' : '🎤 跟说'}</button>` : ''}
+          ${(SR || LOCAL_ASR) ? `<button class="mic-btn ${(VC && VC.kind === 'sent' && VC.keyInt === s.i && VC.st === 'recording') ? 'rec' : ''}" data-act="sshadow" data-si="${s.i}">${SLSN === s.i ? voiceMicLabel('sent', s.i, '🎤 跟说') : '🎤 跟说'}</button>` : ''}
           <button class="tts" data-act="srec" data-key="s${s.i}">${REC && REC.key === 's' + s.i ? '⏹ 停止录音' : '🎙 录下自己'}</button>
           <button class="tts" data-act="sshown" data-si="${s.i}">${sentShadowed(s.i) ? '✓ 已跟说（点取消）' : '✓ 标记已跟说'}</button>
         </div>
@@ -1488,7 +1700,7 @@ function renderStep(){
     <div class="ttsrow" style="margin-top:10px">
       <button class="tts" data-act="splay" data-si="${s.i}" data-rate="1">🎬 原声</button>
       <button class="tts" data-act="splay" data-si="${s.i}" data-rate="0.75">🐢 慢速</button>
-      ${SR ? `<button class="mic-btn ${SLSN === s.i ? 'rec' : ''}" data-act="sshadow" data-si="${s.i}">${SLSN === s.i ? '⏺ 正在听…（说完点这里）' : '🎤 我说（说完自动评分）'}</button>` : ''}
+      ${(SR || LOCAL_ASR) ? `<button class="mic-btn ${(VC && VC.kind === 'sent' && VC.keyInt === s.i && VC.st === 'recording') ? 'rec' : ''}" data-act="sshadow" data-si="${s.i}">${SLSN === s.i ? voiceMicLabel('sent', s.i, '🎤 我说（说完自动评分）') : '🎤 我说（说完自动评分）'}</button>` : ''}
       <button class="tts" data-act="srec" data-key="s${s.i}">${REC && REC.key === 's' + s.i ? '⏹ 停止录音' : '🎙 录下自己'}</button>
     </div>
     ${RECS['s' + s.i] ? `<div style="margin-top:8px"><audio controls src="${RECS['s' + s.i]}"></audio></div>` : ''}
@@ -1624,11 +1836,44 @@ function renderWordReview(){
   $('#main').innerHTML = h;
 }
 
-/* ---------- boot ---------- */
+/* ---------- boot (v11: SW 版本守卫 + 本地 whisper 探测) ---------- */
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+  const hadCtrl = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadCtrl) return;
+    try {
+      if (sessionStorage.getItem('ys_sw_reloaded')) return;
+      sessionStorage.setItem('ys_sw_reloaded', '1');
+    } catch(e){}
+    location.reload();
+  });
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then((reg) => {
+      if (reg.waiting) { try { reg.waiting.postMessage({type: 'SKIP_WAITING'}); } catch(e){} }
+      try { reg.update(); } catch(e){}
+    }).catch(() => {});
+  });
+  // 版本守卫：服务器 version.json 和页面内置版本不一致 → 清旧缓存并硬刷新一次
+  setTimeout(async () => {
+    try {
+      const r = await fetch('version.json', {cache: 'no-store'});
+      if (!r.ok) return;
+      const j = await r.json();
+      if (!j || !j.version) return;
+      if (String(j.version) === APP_VERSION) return;
+      const k = 'ys_ver_reload';
+      if (sessionStorage.getItem(k) === String(j.version)) return;
+      sessionStorage.setItem(k, String(j.version));
+      try { for (const reg of await navigator.serviceWorker.getRegistrations()) await reg.update(); } catch(e){}
+      try {
+        const keys = await caches.keys();
+        await Promise.all(keys.filter(x => x.startsWith('ys-ep1-') && x !== 'ys-ep1-v' + APP_VERSION).map(x => caches.delete(x)));
+      } catch(e){}
+      location.reload();
+    } catch(e){}
+  }, 900);
 }
-initState().then(() => { render(); }).catch(() => { render(); });
+initState().then(() => { render(); probeAsr(); }).catch(() => { render(); probeAsr(); });
 </script>
 </body>
 </html>
