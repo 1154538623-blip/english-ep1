@@ -496,7 +496,7 @@ const SR_ERR = {
 };
 
 /* ---------- v11 本地识别引擎（MediaRecorder + whisper，双状态机） ---------- */
-const APP_VERSION = '11';
+const APP_VERSION = '12';
 const IS_LOCAL_ORIGIN = (location.hostname === 'localhost' || location.hostname === '127.0.0.1');
 let LOCAL_ASR = IS_LOCAL_ORIGIN;          // 本机入口默认走本地 whisper
 let ASR_API = IS_LOCAL_ORIGIN ? 'api/transcribe' : 'http://127.0.0.1:8817/api/transcribe';
@@ -543,9 +543,14 @@ function voiceCancel(s){
   try { if (s.ctx && s.ctx.close) s.ctx.close(); } catch(e){}
   if (VC === s){ VC = null; voiceUiSet(s, 'idle'); }
 }
+const latestVoiceSeq = new Map();
+let voiceSeq = 0;
 async function startVoice(kind, key, meta){
   const s = {kind, key: String(key), keyInt: parseInt(key, 10), meta, st: 'starting', mr: null, stream: null,
              chunks: [], t0: 0, stopAt: 0, ctx: null, timer: null, tick: null, done: false};
+  s.question = JSON.stringify([kind, meta?.store || '', s.key]);
+  s.seq = ++voiceSeq;
+  latestVoiceSeq.set(s.question, s.seq);
   VC = s;
   voiceUiSet(s, 'starting');
   // 录音时先把正在播的原声/朗读停掉，避免录进去
@@ -558,8 +563,9 @@ async function startVoice(kind, key, meta){
     const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
     if (VC !== s || s.st !== 'starting'){ try { stream.getTracks().forEach(t => t.stop()); } catch(e){} return; }
     const mime = pickMime();
+    s.stream = stream;
     const mr = new MediaRecorder(stream, mime ? {mimeType: mime, audioBitsPerSecond: 128000} : undefined);
-    s.stream = stream; s.mr = mr; s.chunks = [];
+    s.mr = mr; s.chunks = [];
     mr.ondataavailable = ev => { if (ev.data && ev.data.size) s.chunks.push(ev.data); };
     mr.onerror = () => { finishVoice(s, null, 'rec'); };
     mr.onstop = () => {
@@ -602,7 +608,9 @@ async function startVoice(kind, key, meta){
       }
     } catch(e){}
   } catch(e){
-    if (VC === s){ VC = null; voiceUiSet(s, 'idle'); }
+    if (s.st === 'cancelled') return;
+    s.done = true;
+    voiceCancel(s);
     const code = (e && e.name) || '';
     const msg = (code === 'NotAllowedError' || code === 'SecurityError') ? '没有麦克风权限。请允许本页使用麦克风后再试。'
       : (code === 'NotFoundError' || code === 'DevicesNotFoundError') ? '找不到麦克风。'
@@ -657,7 +665,7 @@ async function finishVoice(s, blob, errCode){
   }
 }
 function deliverVoice(s, text, err){
-  if (!s || s.delivered) return;
+  if (!s || s.delivered || latestVoiceSeq.get(s.question) !== s.seq) return;
   s.delivered = true;
   if (VC === s){ VC = null; voiceUiSet(s, 'idle'); }
   if (s.kind === 'item'){
