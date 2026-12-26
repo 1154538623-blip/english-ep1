@@ -6,3 +6,6 @@ progress.tmp
 serve.py
 README.md
 __pycache__/
+launch_desktop.py
+serve.log
+.serve-start.lock
