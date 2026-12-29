@@ -221,6 +221,20 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:1
   .dot{width:24px;height:24px}
   .week-h{font-size:14px;margin:22px 4px 10px}
 }
+.maskbar{position:sticky;top:var(--head);z-index:12;display:flex;align-items:center;gap:14px;background:var(--card);padding:9px 14px;border:1px solid var(--line);border-radius:13px;box-shadow:0 3px 12px #0000000b;margin-bottom:9px}
+.maskbar small,.coach small,.note small{color:var(--muted)}
+.srow{scroll-margin-top:145px}.step-en.masked{filter:blur(8px);user-select:none}
+.diary summary{cursor:pointer;color:var(--accent);font-weight:650}
+.diary[open] summary{margin-bottom:12px}
+.coach,.note{line-height:1.6;margin-top:12px;padding:14px;border-radius:12px;background:var(--bg);overflow-wrap:anywhere}
+.coach p{margin:4px 0 10px}.coach small{font-weight:600}
+.wrow{flex-wrap:wrap}.wrow .wz{white-space:normal;min-width:125px;line-height:1.65}
+.pron{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px}.pron small{max-width:190px}
+.srow-top .tts{align-self:center;flex-shrink:0}
+#studyNow{font-size:13px;color:var(--accent);background:var(--soft);border-radius:12px;padding:8px 11px;font-weight:650;white-space:nowrap;font-variant-numeric:tabular-nums}
+#studyNow.paused{color:var(--muted)}
+#studyRows{max-height:260px;overflow:auto;font-variant-numeric:tabular-nums}
+@media(max-width:600px){#hdr{flex-wrap:wrap}#studyNow{order:3;font-size:12px;padding:4px 9px}}
 </style>
 </head>
 <body class="loading">
@@ -229,7 +243,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:1
     <h1>谢尔顿 S01E01 · 能拆能换</h1>
     <div class="sub" id="hdrsub">正在载入…</div>
   </div>
-  <div class="ring" id="ring" style="--p:0%"><span id="ringtxt">0</span></div>
+  <span id="studyNow" title="切到后台或静置两分钟暂停，连播和录音除外">今日已学 00:00:00</span><div class="ring" id="ring" style="--p:0%"><span id="ringtxt">0</span></div>
 </header>
 <main id="main"></main>
 <nav id="nav">
@@ -291,11 +305,17 @@ const CONTRA = {
 const FILLER = new Set(["uh","um","er","ah","hmm","oh","well"]);
 function norm(text){
   let t = String(text||'').toLowerCase().replace(/[\u2018\u2019`]/g,"'");
-  t = t.replace(/[^a-z'\s]/g," ");
+  const us={lemme:'let me',gimme:'give me',dunno:'do not know',outta:'out of',sorta:'sort of',lotta:'lot of',gotcha:'got you',coulda:'could have',woulda:'would have',shoulda:'should have',hafta:'have to',ya:'you',cuz:'because',tryna:'trying to',whatcha:'what are you',didja:'did you',couldja:'could you',wouldja:'would you',dont:'do not',im:'i am',youre:'you are',theyre:'they are',ive:'i have',didnt:'did not',doesnt:'does not',cant:'can not'};
+  t=t.replace(/\b[a-z]+\b/g,w=>Object.hasOwn(us,w)?us[w]:w)
+    .replace(/\b([a-z]+)in'(?=\s|[.!?,]|$)/g,'$1ing').replace(/\b(could|should|would|must|might)'ve\b/g,'$1 have');
+  t=t.replace(/\b\d+\b/g,x=>numberWords(x));
+  t = t.replace(/[^a-z0-9'\s]/g," ");
+  // Colloquial American reductions. Preserve negations.
+
   const out = [];
   for (let w of t.split(/\s+/)) {
     if (!w) continue;
-    w = CONTRA[w] || w;
+    w = Object.hasOwn(CONTRA,w)?CONTRA[w]:w;
     for (const part of w.split(" ")) if (part && !FILLER.has(part)) out.push(part);
   }
   return out;
@@ -340,7 +360,8 @@ function gradeItem(o, said){
     }
   }
   if (!best) best = {score:0, a:[], missing:[], extra:[], ref:o.target};
-  best.passed = best.score >= 0.85;
+  const critical=/^(not|no|never|nothing|nobody|without|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|\d+)$/;
+  best.passed = best.score >= 0.85 && !best.missing.concat(best.extra).some(w=>critical.test(w)) && !/\bwanna\s+(me|him|her|us|them)\s+to\b/i.test(said);
   return best;
 }
 function targetDisplay(ref, missingWords){
@@ -359,6 +380,7 @@ function pickVoice(lang){
   const vs = VOICES.filter(v => v.lang && v.lang.toLowerCase().startsWith(pre));
   if (pre === 'en'){
     const us = vs.filter(v => /^en[-_]us/i.test(v.lang));
+    const local=us.find(v=>v.localService&&/aria|jenny|ava|zira|david/i.test(v.name));if(local)return local;
     const pref = [/samantha/i, /ava/i, /zoe/i, /google us english/i, /allison/i, /natural|neural|enhanced|premium/i, /alex/i, /aaron/i, /nicky/i];
     for (const re of pref){ const v = us.find(x => re.test(x.name)); if (v) return v; }
     if (us.length) return us[0];
@@ -379,7 +401,7 @@ function emoParams(text){
   else if (/\?\s*$/.test(t)) { pitch += 0.12; }
   return { pitch: Math.min(2, Math.max(0.5, pitch)), mul: Math.max(0.7, mul) };
 }
-function speak(text, lang, rate){
+function systemSpeak(text, lang, rate){
   if (!HAS_TTS || !text) return;
   try {
     window.speechSynthesis.cancel();
@@ -496,7 +518,7 @@ const SR_ERR = {
 };
 
 /* ---------- v11 本地识别引擎（MediaRecorder + whisper，双状态机） ---------- */
-const APP_VERSION = '12';
+const APP_VERSION = '16';
 const IS_LOCAL_ORIGIN = (location.hostname === 'localhost' || location.hostname === '127.0.0.1');
 let LOCAL_ASR = IS_LOCAL_ORIGIN;          // 本机入口默认走本地 whisper
 let ASR_API = IS_LOCAL_ORIGIN ? 'api/transcribe' : 'http://127.0.0.1:8817/api/transcribe';
@@ -513,6 +535,7 @@ function pickMime(){
 }
 function voiceUiSet(s, st){
   if (!s) return;
+  if(s.kind==='word'){refreshWords();return}
   if (s.kind === 'item'){ LSN = st === 'idle' ? null : s.key; LSN_TEXT = st === 'uploading' ? '正在识别…' : ''; }
   else { SLSN = st === 'idle' ? null : s.keyInt; }
   rerenderKeepScroll();
@@ -546,8 +569,10 @@ function voiceCancel(s){
 const latestVoiceSeq = new Map();
 let voiceSeq = 0;
 async function startVoice(kind, key, meta){
+  stopDemo();
   const s = {kind, key: String(key), keyInt: parseInt(key, 10), meta, st: 'starting', mr: null, stream: null,
              chunks: [], t0: 0, stopAt: 0, ctx: null, timer: null, tick: null, done: false};
+  s.owner=S[meta?.store];
   s.question = JSON.stringify([kind, meta?.store || '', s.key]);
   s.seq = ++voiceSeq;
   latestVoiceSeq.set(s.question, s.seq);
@@ -560,7 +585,7 @@ async function startVoice(kind, key, meta){
   try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch(e){}
   try {
     if (!navigator.mediaDevices || !window.MediaRecorder) throw new Error('no-mic');
-    const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+    const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: true}});
     if (VC !== s || s.st !== 'starting'){ try { stream.getTracks().forEach(t => t.stop()); } catch(e){} return; }
     const mime = pickMime();
     s.stream = stream;
@@ -596,8 +621,8 @@ async function startVoice(kind, key, meta){
             rms = Math.sqrt(sum / buf.length);
           } catch(e){}
           const now = performance.now();
-          if (rms > 0.015){ spoke = true; lastSpeech = now; }
-          if (spoke && now - lastSpeech > 2400){ voiceStop(s); return; }
+          if (rms > 0.009){ spoke = true; lastSpeech = now; }
+          if (spoke && now - lastSpeech > (kind==='word'?850:1900)){ voiceStop(s); return; }
           if (!spoke && now - t0 > 8000){ voiceStop(s); return; }
           if (now - t0 > 15000){ voiceStop(s); return; }
           s.tick = setTimeout(tick, 70);
@@ -648,14 +673,16 @@ async function finishVoice(s, blob, errCode){
     return;
   }
   if (blob.size < 500){ deliverVoice(s, '', '没听清，再试一次。'); return; }
+  if(s.kind!=='item'||s.owner===S[s.meta.store])rememberRecording(s,blob);
   try {
     const ctl = new AbortController();
     const to = setTimeout(() => ctl.abort(), 20000);
-    const r = await fetch(ASR_API, {method: 'POST', headers: {'Content-Type': blob.type || 'audio/webm'}, body: blob, signal: ctl.signal, cache: 'no-store'});
+    const r = await fetch(ASR_API+(s.kind==='word'?'?word=1':''), {method: 'POST', headers: {'Content-Type': blob.type || 'audio/webm'}, body: blob, signal: ctl.signal, cache: 'no-store'});
     clearTimeout(to);
     const j = await r.json();
     if (!j || !j.ok) throw new Error((j && j.err) || 'asr-fail');
     const total = Math.round(performance.now() - tStop);
+    s.alternate=j.alternate||"";
     s.asrMs = j.ms; s.totalMs = total; s.backend = j.backend;
     try { console.log('[ASR] stop→text ' + total + 'ms (server ' + j.ms + 'ms, ' + j.backend + ') "' + (j.text || '') + '"'); } catch(e){}
     deliverVoice(s, String(j.text || '').trim(), null);
@@ -668,12 +695,16 @@ function deliverVoice(s, text, err){
   if (!s || s.delivered || latestVoiceSeq.get(s.question) !== s.seq) return;
   s.delivered = true;
   if (VC === s){ VC = null; voiceUiSet(s, 'idle'); }
+  if(s.kind==='item'&&s.owner!==S[s.meta.store])return;
+  if(s.kind==='word')return checkWord(s,text,err);
   if (s.kind === 'item'){
     const storeName = s.meta && s.meta.store;
     if (!storeName) return;
     const o = ITEMOPTS[s.key] || {};
     if (err){ S[storeName][s.key] = {err, text: '', score: 0, passed: false, revealed: false, free: !!o.free, ref: o.target || ''}; rerenderKeepScroll(); return; }
     if (!text){ S[storeName][s.key] = {err: '没听清，再试一次。', text: '', score: 0, passed: false, revealed: false, free: !!o.free, ref: o.target || ''}; rerenderKeepScroll(); return; }
+    const field=document.querySelector('[data-input="'+s.key+'"]');
+    if(field&&o.free)field.value=text;
     applyAnswer(s.key, storeName, text);
   } else {
     const i = s.keyInt;
@@ -707,7 +738,7 @@ async function probeAsr(){
       try { console.log('[ASR] local whisper ' + (j.asr.model || 'base.en') + ' on ' + ASR_BACKEND + ' · app v' + (j.version || '?')); } catch(e){}
     }
   } catch(e){
-    if (IS_LOCAL_ORIGIN){ LOCAL_ASR = false; }
+    if (IS_LOCAL_ORIGIN){ LOCAL_ASR = true; }
   }
 }
 
@@ -724,11 +755,11 @@ async function initState(){
   state.frames = state.frames || {}; state.days = state.days || {}; state.quiz = state.quiz || []; state.settings = state.settings || {}; state.words = state.words || {}; state.sent = state.sent || {};
 }
 let saveTimer = null;
-function saveState(){
+function saveState(resetTime=false){
   state.savedAt = Date.now();
   try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch(e){}
   try {
-    fetch('api/state', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(state)}).catch(()=>{});
+    fetch('api/state', {method:'POST', headers:{'Content-Type':'application/json',...(resetTime===true?{'X-Reset-Time':'yes'}:{})}, body: JSON.stringify(state)}).catch(()=>{});
   } catch(e){}
 }
 function daySessions(rec){
@@ -751,7 +782,7 @@ function streak(){
 }
 
 /* ---------- speech stores ---------- */
-const S = { R:{}, RQ:{} };   // item results by key
+const S = { R:{}, RQ:{}, RD:{} };   // item results by key
 let ITEMOPTS = {};           // key -> {zh, target, alts, free, label}
 let TAB = 'today';
 let W = null;                // daily wizard {frame, prev, reviewSkipped, freeSkipped}
@@ -776,6 +807,7 @@ function itemCardHTML(key, storeName, o, locked){
     const ico = r ? '🎤 再说一次' : '🎤 说英文';
     h += `<button class="mic-btn ${recClass?'rec':''}" data-act="mic" data-key="${key}" ${locked?'disabled':''}>${rec ? voiceMicLabel('item', key, ico) : (r ? '🎤 再说一次' : '🎤 说英文')}</button>`;
   }
+  h+=replay("item:"+key);
   if (!o.free && o.target){
     h += `<button class="tts" data-say="${esc(o.target)}" data-lang="en-US" data-rate="0.95" ${locked?'disabled':''}>🔊 听</button>`;
   }
@@ -783,7 +815,7 @@ function itemCardHTML(key, storeName, o, locked){
     h += `<button class="btn ghost small" data-act="reveal" data-key="${key}" ${locked?'disabled':''}>看答案</button>`;
   }
   h += `</div>`;
-  h += `<div class="typebox"><input type="text" data-input="${key}" placeholder="${o.free?'或者打字：你自己的句子':'不会说？打字也行'}" autocomplete="off" autocapitalize="off" spellcheck="false" ${locked?'disabled':''}><button data-act="check" data-key="${key}" ${locked?'disabled':''}>检查</button></div>`;
+  h += `<div class="typebox"><input type="text" data-input="${key}" maxlength="500" value="${esc(o.free&&r?r.text:'')}" placeholder="${o.free?'或者打字：你自己的句子':'不会说？打字也行'}" autocomplete="off" autocapitalize="off" spellcheck="false" ${locked?'disabled':''}><button data-act="check" data-key="${key}" ${locked?'disabled':''}>${o.free?'翻译纠错':'检查'}</button></div>`;
   if (LSN === key) h += `<div class="fb near">${(VC && VC.st === 'uploading') ? '⏳ 正在识别…' : '正在听…'} ${esc(LSN_TEXT)}</div>`;
   if (r && r.err) h += `<div class="fb bad">${esc(r.err)}</div>`;
   if (r && !r.err) h += fbHTML(r);
@@ -791,7 +823,7 @@ function itemCardHTML(key, storeName, o, locked){
   return h;
 }
 function fbHTML(r){
-  if (r.free) return `<div class="fb ok">✓ 记下了：${esc(r.text)}</div>`;
+  if(r.free)return `<div data-coach="${esc(r.text)}">${coachResult(r)}</div>`;
   const p = pct(r.score);
   let cls = r.passed ? 'ok' : (r.score >= 0.55 ? 'near' : 'bad');
   let head;
@@ -824,12 +856,14 @@ function renderHeader(){
 /* ---------- original audio clip ---------- */
 let CLIP = null;
 function playClip(id, rate){
+  stopDemo();
   const f = FRAMES.find(x => x.id === id);
   if (!f) return;
   try { if (CLIP) { CLIP.pause(); CLIP = null; } } catch(e){}
   try { if (SENTAUD) { SENTAUD.pause(); SENTAUD = null; } } catch(e){}
   stopSentPlay();
   try {
+    if((rate||1)===1&&fastDemo(f.audio,1,()=>systemSpeak(f.orig.en,"en-US",1)))return;
     const a = new Audio(f.audio);
     a.playbackRate = rate || 1;
     a.preservesPitch = true;
@@ -868,6 +902,7 @@ function renderToday(){
     <div class="frame-zh">${esc(cur.zh)}</div>
     <div class="orig"><div class="en">${esc(cur.orig.en)}</div><div class="zh">${esc(cur.orig.zh)}</div></div>
     <div class="ttsrow">
+      <button class="tts" data-say="${esc(cur.orig.en)}">美式示范</button>
       <button class="tts" data-act="clip" data-fid="${cur.id}" data-rate="1">🎬 原声</button>
       <button class="tts" data-act="clip" data-fid="${cur.id}" data-rate="0.75">🐢 原声慢速</button>
     </div>
@@ -892,14 +927,14 @@ function startDay(){
   DAYDONE = null;
   const prev = FRAMES.find(f => f.id === cur.id - 1);
   W = {frame: cur, prev: prev || null, reviewSkipped: !prev, freeSkipped: false};
-  S.R = {}; ITEMOPTS = {}; LSN = null; LSN_TEXT = '';
+  clearItems('');S.R = {}; ITEMOPTS = {}; LSN = null; LSN_TEXT = '';
   render();
 }
 function gates(){
   const rd = W.reviewSkipped || (S.R.rv0 && S.R.rv1);
   const rc = !!S.R.rc;
   const tg = S.R.tg0 && S.R.tg1;
-  const fr = W.freeSkipped || !!S.R.fr;
+  const fr = W.freeSkipped || !!S.R.fr?.text;
   return {rd, rc, tg, fr};
 }
 function renderWizard(){
@@ -910,6 +945,7 @@ function renderWizard(){
     <div class="frame-big" style="font-size:21px">${esc(f.frame)}</div>
     <div class="frame-zh">${esc(f.zh)}</div>
     <div class="ttsrow">
+      <button class="tts" data-say="${esc(f.orig.en)}">美式示范</button>
       <button class="tts" data-act="clip" data-fid="${f.id}" data-rate="1">🎬 原声</button>
       <button class="tts" data-act="clip" data-fid="${f.id}" data-rate="0.75">🐢 原声慢速</button>
     </div>
@@ -1055,6 +1091,7 @@ function renderFrames(){
   $('#main').innerHTML = h;
 }
 function openFrame(id){
+  document.querySelector("#modal").dataset.lesson=id;
   const f = FRAMES.find(x => x.id === id);
   if (!f) return;
   let h = `<div class="sheet">
@@ -1063,6 +1100,7 @@ function openFrame(id){
     <div class="frame-zh">${esc(f.zh)}</div>
     <div class="orig"><div class="en">${esc(f.orig.en)}</div><div class="zh">${esc(f.orig.zh)}</div></div>
     <div class="ttsrow">
+      <button class="tts" data-say="${esc(f.orig.en)}">美式示范</button>
       <button class="tts" data-act="clip" data-fid="${f.id}" data-rate="1">🎬 原声</button>
       <button class="tts" data-act="clip" data-fid="${f.id}" data-rate="0.75">🐢 原声慢速</button>
     </div>
@@ -1084,14 +1122,14 @@ function openFrame(id){
 }
 let PR = null; // practice {frame, store:'RP'}
 function openPractice(id){
+  document.querySelector("#modal").dataset.lesson=id;
   const f = FRAMES.find(x => x.id === id);
   PrInit(f);
   renderPractice();
 }
 function PrInit(f){
   PR = {frame: f};
-  S.RP = {};
-  ITEMOPTS = {};
+  S.RP = {};clearItems('p_');
   LSN = null; LSN_TEXT = '';
 }
 function renderPractice(){
@@ -1109,6 +1147,7 @@ function renderPractice(){
   f.targets.forEach((t, i) => {
     h += itemCardHTML('p_t'+i, 'RP', {label:'换词 '+(i+1), zh:t.zh, target:t.en, alts:t.alts||[]}, false);
   });
+  h+=itemCardHTML('p_free','RP',{free:true,zh:'用这个框架说自己的话',extra:f.frame},false);
   h += `</div>
     <div class="acts"><button class="btn primary" style="flex:1" data-act="practice_done" data-fid="${f.id}">完成练习 ✓</button></div>
   </div>`;
@@ -1154,7 +1193,7 @@ function startQuiz(week){
   // shuffle
   for (let i = list.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
   QZ = {week, list, idx:0, done:false};
-  S.RQ = {}; ITEMOPTS = {}; LSN = null; LSN_TEXT = '';
+  clearItems('q');S.RQ = {}; ITEMOPTS = {}; LSN = null; LSN_TEXT = '';
   render();
 }
 function renderQuizQuestion(){
@@ -1215,7 +1254,10 @@ function renderStats(){
   const learnt = FRAMES.filter(f => frameState(f.id) !== '未学').length;
   const st = streak();
   const totDays = Object.keys(state.days).filter(k => state.days[k] && state.days[k].done).length;
-  let h = `<div class="statgrid">
+  let h = `<div class="card"><h2>每日学习时长</h2>
+    <div class="scoreline"><span>近 7 天累计</span><b id="studyWeek" style="color:var(--accent)"></b></div>
+    <div id="studyRows"></div><p class="muted" style="font-size:12px;line-height:1.6">时 : 分 : 秒 · 同一天自动累加。离开窗口即暂停，前台静置 2 分钟也会暂停，连播和录音期间除外。</p></div>
+    <div class="statgrid">
     <div class="stat"><b>${can}<span style="font-size:13px;color:var(--muted)">/${FRAMES.length}</span></b><small>能换</small></div>
     <div class="stat"><b>${learnt}</b><small>学过</small></div>
     <div class="stat"><b>${st}</b><small>连续天数</small></div>
@@ -1285,16 +1327,22 @@ function render(){
   else if (TAB === 'words') renderWords();
   else if (TAB === 'quiz') renderQuiz();
   else renderStats();
+  if(TAB==='frames'||(TAB==='today'&&!W&&!DAYDONE)) $('#main').insertAdjacentHTML('afterbegin',diyPanel());
+  primeVisible();studyTime.paint();
 }
 function rerenderKeepScroll(){
   const y = window.scrollY, m = $('#modal').hidden ? null : $('#modal .sheet').scrollTop;
-  render();
+  const drafts=$$('[data-input]').map(n=>[n.dataset.input,n.value]);
+  const opened=$$('#main details').map(n=>n.open);
+  if(m!=null && $('#modal [data-item="p_rc"]'))renderPractice();else render();
+  $$('#main details').forEach((n,i)=>n.open=!!opened[i]);
+  for(const [key,v] of drafts){const n=$('[data-input="'+key+'"]');if(n&&v&&LSN!==key)n.value=v}
   window.scrollTo(0, y);
   if (m != null){ const s = $('#modal .sheet'); if (s) s.scrollTop = m; }
 }
 function switchTab(t){ voiceAbortAll(); if (TAB === 'sent') stopSentPlay(); try { if (SENTAUD){ SENTAUD.pause(); SENTAUD = null; } } catch(e){} TAB = t; LSN = null; LSN_TEXT = ''; DAYDONE = null; closeModal(); render(); window.scrollTo(0, 0); }
 
-function closeModal(){ $('#modal').hidden = true; $('#modal').innerHTML = ''; }
+function closeModal(){ delete document.querySelector("#modal").dataset.lesson; voiceAbortAll(); $('#modal').hidden = true; $('#modal').innerHTML = ''; }
 
 async function doListen(key, storeName){
   if (LOCAL_ASR){ voiceToggle('item', key, {store: storeName}); return; }
@@ -1327,7 +1375,7 @@ function applyAnswer(key, storeName, text){
   text = String(text || '').trim();
   if (!text) return;
   if (o.free){
-    store[key] = {text, free:true, passed:true, score:1, revealed:false, ref:''};
+    store[key] = {text, free:true, revealed:false, ref:''}; coach(store[key]);
   } else {
     const g = gradeItem(o, text);
     const prev = store[key] || {};
@@ -1346,6 +1394,7 @@ function revealAnswer(key, storeName){
 
 /* ---------- delegated events ---------- */
 document.addEventListener('click', (ev) => {
+  if(ev.target.closest("[data-peek]"))return;
   const t = ev.target.closest('[data-tab],[data-act],[data-say],[data-fid]');
   if (!t) return;
   // tab buttons (bottom nav)
@@ -1452,7 +1501,7 @@ document.addEventListener('click', (ev) => {
       try {
         const j = JSON.parse(ta.value);
         if (!j || typeof j !== 'object' || !j.v) throw new Error('bad');
-        state = Object.assign(defaultState(), j);
+        state = Object.assign(defaultState(), j);studyTime.merge(j.studyMs);
         state.frames = state.frames || {}; state.days = state.days || {}; state.quiz = state.quiz || [];
         saveState(); render();
       } catch(e){ alert('导入失败：内容不是有效的进度数据'); }
@@ -1460,15 +1509,15 @@ document.addEventListener('click', (ev) => {
     }
     case 'resetall': {
       if (confirm('确定清空全部进度？不能恢复。')){
-        state = defaultState(); W = null; QZ = null; S.R = {}; S.RQ = {}; S.RP = {};
-        saveState(); render();
+        state = defaultState(); studyTime.reset(); W = null; QZ = null; S.R = {}; S.RQ = {}; S.RP = {};
+        saveState(true); render();
       }
       break;
     }
   }
 });
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Enter' && ev.target && ev.target.matches && ev.target.matches('[data-input]')){
+  if (!ev.isComposing && ev.key === 'Enter' && ev.target && ev.target.matches && ev.target.matches('[data-input]')){
     const k = ev.target.dataset.input;
     const btn = $(`[data-act="check"][data-key="${k}"]`);
     if (btn && !btn.disabled) btn.click();
@@ -1525,6 +1574,7 @@ function stopSentPlay(){
 function sentGapMs(){ return (state.settings && state.settings.sgap != null) ? state.settings.sgap : 3000; }
 function sentRate(){ return (state.settings && state.settings.srate) ? state.settings.srate : 1; }
 function sentPlay(fromI){
+  stopDemo();
   stopSentPlay();
   if (SENTAUD){ try { SENTAUD.pause(); SENTAUD = null; } catch(e){} }
   SP = {i: fromI, playing: true, gap: sentGapMs(), rate: sentRate(), audio: null, timer: null};
@@ -1537,7 +1587,7 @@ function sentPlayStep(){
   document.querySelectorAll('.srow.cur').forEach(r => r.classList.remove('cur'));
   const row = document.getElementById('srow' + s.i);
   if (row){ row.classList.add('cur'); try { row.scrollIntoView({block: 'center', behavior: 'smooth'}); } catch(e){} }
-  const bar = $('#splaybar'); if (bar) bar.textContent = '正在播：第 ' + s.i + ' 句 · ' + s.t;
+  const bar = $('#splaybar'); if (bar) bar.textContent = '正在播：第 ' + s.i + ' 句'+(state.settings.smasken?'':' · '+s.t);
   const a = new Audio(sentAudio(s.i));
   a.playbackRate = SP.rate || 1;
   SP.audio = a;
@@ -1559,10 +1609,12 @@ function sentPlayStep(){
   });
 }
 function playSent(i, rate){
+  stopDemo();
   stopSentPlay();
   try { if (CLIP){ CLIP.pause(); CLIP = null; } } catch(e){}
   try { if (SENTAUD){ SENTAUD.pause(); SENTAUD = null; } } catch(e){}
   const s = sentByI(i); if (!s) return;
+  if((rate||1)===1&&fastDemo(sentAudio(i),1,()=>systemSpeak(s.t,"en-US",1)))return;
   const a = new Audio(sentAudio(i));
   a.playbackRate = rate || 1;
   SENTAUD = a;
@@ -1636,13 +1688,13 @@ function renderSent(){
       <button class="btn ${playing ? 'ghost' : 'ghost'} small" data-act="sentplay">${playing ? '⏹ 停止自动连播' : '▶ 自动连播（不停顿、不等你）'}</button>
       <span class="seg">${[[0, '不停'], [2000, '停2秒'], [3000, '停3秒'], [5000, '停5秒']].map(a => `<button class="${g === a[0] ? 'on' : ''}" data-act="sgap" data-v="${a[0]}">${a[1]}</button>`).join('')}</span>
       <span class="seg">${[[1, '1×'], [0.75, '0.75×']].map(a => `<button class="${r === a[0] ? 'on' : ''}" data-act="srate" data-v="${a[0]}">${a[1]}</button>`).join('')}</span>
-      <button class="tts ${mEn ? 'on' : ''}" data-act="smasken">${mEn ? '👁 英文已遮住' : '🙈 遮住英文'}</button>
+
       <button class="tts ${mZh ? 'on' : ''}" data-act="smaskzh">${mZh ? '👁 中文已遮住' : '🙈 遮住中文'}</button>
       <span class="sgoto"><input type="number" id="sgotoin" min="1" max="${SENTS.length}" placeholder="句号"><button class="tts" data-act="sgoto">跳到</button></span>
     </div>
-    <div class="splaybar" id="splaybar">${playing ? '正在播：第 ' + SP.i + ' 句 · ' + (sentByI(SP.i) || {}).t : ''}</div>
+    <div class="splaybar" id="splaybar">${playing ? '正在播：第 ' + SP.i + ' 句'+(mEn?'':' · '+esc(sentByI(SP.i)?.t)) : ''}</div>
   </div>`;
-  h += `<div class="slist">`;
+  h += maskBar()+`<div class="slist">`;
   SENTS.forEach(s => {
     const open = (SOPEN === s.i);
     const cur = playing && SP.i === s.i;
@@ -1653,12 +1705,14 @@ function renderSent(){
           <div class="sen ${mEn ? 'masked' : ''}">${sentTextHTML(s)}</div>
           <div class="szh ${mZh ? 'masked' : ''}">${esc(s.z)}</div>
         </div>
+        <button class="tts" data-say="${esc(s.t)}">美音</button><button class="tts" data-peek="${s.i}">${mEn?'看英文':'遮英文'}</button>
         <span class="sbadge">${sentShadowed(s.i) ? '✓' : ''}</span>
       </div>`;
     if (open){
       const rr = SRES[s.i];
       h += `<div class="srow-x">
         <div class="sacts">
+          ${replay("sent:"+s.i)}<button class="tts" data-say="${esc(s.t)}">美式示范</button>
           <button class="tts" data-act="splay" data-si="${s.i}" data-rate="1">🎬 原声</button>
           <button class="tts" data-act="splay" data-si="${s.i}" data-rate="0.75">🐢 慢速</button>
           ${(SR || LOCAL_ASR) ? `<button class="mic-btn ${(VC && VC.kind === 'sent' && VC.keyInt === s.i && VC.st === 'recording') ? 'rec' : ''}" data-act="sshadow" data-si="${s.i}">${SLSN === s.i ? voiceMicLabel('sent', s.i, '🎤 跟说') : '🎤 跟说'}</button>` : ''}
@@ -1703,9 +1757,10 @@ function renderStep(){
   const done = sentShadowed(s.i);
   let h = `<div class="card">
     <div class="kicker">逐句跟读 · 第 ${STEP.i} / ${SENTS.length} 句 · 已跟读 ${nshadow} 句 <button class="tts" style="float:right" data-act="sstep_exit">退出跟读</button></div>
-    <div class="step-en">${sentTextHTML(s)}</div>
+    ${maskBar()}<div class="step-en ${state.settings.smasken?"masked":""}">${sentTextHTML(s)}</div>
     <div class="step-zh">${esc(s.z)}</div>
     <div class="ttsrow" style="margin-top:10px">
+          ${replay("sent:"+s.i)}<button class="tts" data-say="${esc(s.t)}">美式示范</button>
       <button class="tts" data-act="splay" data-si="${s.i}" data-rate="1">🎬 原声</button>
       <button class="tts" data-act="splay" data-si="${s.i}" data-rate="0.75">🐢 慢速</button>
       ${(SR || LOCAL_ASR) ? `<button class="mic-btn ${(VC && VC.kind === 'sent' && VC.keyInt === s.i && VC.st === 'recording') ? 'rec' : ''}" data-act="sshadow" data-si="${s.i}">${SLSN === s.i ? voiceMicLabel('sent', s.i, '🎤 我说（说完自动评分）') : '🎤 我说（说完自动评分）'}</button>` : ''}
@@ -1721,7 +1776,7 @@ function renderStep(){
       <button class="btn ghost" data-act="sstep_prev" ${STEP.i <= 1 ? 'disabled' : ''}>← 上一句</button>
       <button class="btn primary" style="flex:1" data-act="sstep_next">${done ? '下一句 →' : '说完了，下一句 →'}</button>
     </div>
-    <div class="muted" style="font-size:12px;margin-top:8px">一次只来一句。放原声 → 点「🎤 我说」跟着说，慢一点没关系：说完安静 2~3 秒会自动结束评分，也可以再点一下按钮马上结束。没识别通过也能点「下一句」继续。</div>
+    <div class="muted" style="font-size:12px;margin-top:8px">一次只来一句。放原声 → 点「🎤 我说」跟着说，慢一点没关系：说完安静约 2 秒会自动结束评分，也可以再点一下按钮马上结束。没识别通过也能点「下一句」继续。</div>
   </div>`;
   $('#main').innerHTML = h;
 }
@@ -1753,6 +1808,7 @@ function openWord(w){
     <div class="wbig">${esc(wi.w)}</div>
     <div class="wipa">${esc(wi.p)}</div>
     <div class="ttsrow">
+      ${wordTools(wi.w)}
       <button class="tts" data-say="${esc(wi.w)}" data-lang="en-US" data-rate="0.85">🔊 听单词</button>
       ${s ? `<button class="tts" data-act="splay" data-si="${s.i}" data-rate="1">🎬 听例句</button><button class="tts" data-act="splay" data-si="${s.i}" data-rate="0.75">🐢 例句慢速</button>` : ''}
     </div>
@@ -1773,16 +1829,16 @@ function renderWords(){
   const due = WORDS.filter(w => wordDueNow(w.w));
   let h = `<div class="card">
     <div class="kicker">本集生词 · ${WORDS.length} 个（小众 ${cnt.n} · 常用 ${cnt.c}）</div>
-    <div class="muted" style="font-size:13px;line-height:1.8">认识 ${cnt.know} · 在学 ${cnt.learn} · 不认识 ${cnt.bad} · 没学 ${cnt.new}。每个词都配了剧里原句和原声：先听原句记住这个词，再标「不认识 / 在学 / 认识」，到期的会自动回来找你复习。</div>
+    <div class="muted" style="font-size:13px;line-height:1.8">认识 ${cnt.know} · 在学 ${cnt.learn} · 不认识 ${cnt.bad} · 没学 ${cnt.new}。跟读按识别结果核对单词，不做音素评分。未匹配的词会加入「跟读待练」。先听原句记住这个词，再标「不认识 / 在学 / 认识」，到期的会自动回来找你复习。</div>
     <div class="acts" style="margin-top:10px">
       <button class="btn primary" data-act="wreview" data-mode="due">${due.length ? '复习到期的 ' + due.length + ' 个' : '开始复习（到期/没学）'}</button>
       <button class="btn ghost" data-act="wreview" data-mode="all">全部过一遍</button>
     </div>
   </div>`;
   h += `<div class="card" style="padding:10px 12px"><div class="sentctl" style="margin-top:0">
-    ${[['all', '全部'], ['n', '小众词'], ['c', '常用词'], ['bad', '不认识'], ['learn', '在学'], ['know', '认识'], ['new', '没学']].map(a => `<button class="tts ${WF === a[0] ? 'on' : ''}" data-act="wfilter" data-v="${a[0]}">${a[1]}</button>`).join('')}
+    ${[['all', '全部'],['retry','跟读待练'], ['n', '小众词'], ['c', '常用词'], ['bad', '不认识'], ['learn', '在学'], ['know', '认识'], ['new', '没学']].map(a => `<button class="tts ${WF === a[0] ? 'on' : ''}" data-act="wfilter" data-v="${a[0]}">${a[1]}</button>`).join('')}
   </div></div>`;
-  const list = WORDS.filter(w => WF === 'all' ? true : (WF === 'n' || WF === 'c') ? w.t === WF : wordStatus(w.w) === WF);
+  const list = WORDS.filter(w => WF === 'all' ? true : WF==='retry' ? !!state.retryWords?.[w.w] : (WF === 'n' || WF === 'c') ? w.t === WF : wordStatus(w.w) === WF);
   h += `<div class="wlist">`;
   list.forEach(w => {
     const st = wordStatus(w.w);
@@ -1791,6 +1847,7 @@ function renderWords(){
       <span class="wp">${esc(w.p)}</span>
       <span class="wz" data-act="wordpop" data-w="${esc(w.w)}">${esc(w.z)}</span>
       <span class="wchip ${st}">${wordStatusLabel(st)}</span>
+      ${wordTools(w.w)}
       <button class="tts" data-say="${esc(w.w)}" data-lang="en-US" data-rate="0.85">🔊</button>
       <button class="tts" data-act="splay" data-si="${w.i}" data-rate="1">▶</button>
     </div>`;
@@ -1824,6 +1881,7 @@ function renderWordReview(){
     <div class="wbig" style="font-size:34px;margin-top:6px">${esc(it.w)}</div>
     <div class="wipa">${esc(it.p)}</div>
     <div class="ttsrow">
+      ${wordTools(it.w)}
       <button class="tts" data-say="${esc(it.w)}" data-lang="en-US" data-rate="0.85">🔊 听单词</button>
       ${s ? `<button class="tts" data-act="splay" data-si="${s.i}" data-rate="1">🎬 听例句（含这个词）</button>` : ''}
     </div>`;
@@ -1845,10 +1903,11 @@ function renderWordReview(){
 }
 
 /* ---------- boot (v11: SW 版本守卫 + 本地 whisper 探测) ---------- */
+</script><script src="samples.js"></script><script src="practice.js"></script><script src="study-time.js"></script><script>
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   const hadCtrl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadCtrl) return;
+    if (!hadCtrl||VC||W||QZ||!$('#modal').hidden||$$('[data-input]').some(n=>n.value))return;
     try {
       if (sessionStorage.getItem('ys_sw_reloaded')) return;
       sessionStorage.setItem('ys_sw_reloaded', '1');
@@ -1881,7 +1940,8 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
     } catch(e){}
   }, 900);
 }
-initState().then(() => { render(); probeAsr(); }).catch(() => { render(); probeAsr(); });
+initState().catch(()=>{}).then(()=>{studyTime.start();render();probeAsr()});
 </script>
+<script src="ask.js"></script>
 </body>
 </html>

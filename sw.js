@@ -1,11 +1,11 @@
-/* Service worker v12: network-first for app shell (always newest code), cache-first for media; never cache API. */
-const CACHE = 'ys-ep1-v12';
+/* Service worker v16: network-first for app shell (always newest code), cache-first for media; never cache API. */
+const CACHE = 'ys-ep1-v16';
 const ASSETS = [
   './',
   './index.html',
   './frames.js',
   './sentences.js',
-  './words.js',
+  './words.js','./samples.js','./ask.js','./practice.js','./study-time.js',
   './manifest.webmanifest',
   './version.json',
   './icons/icon-192.png',
